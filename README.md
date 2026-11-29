@@ -26,7 +26,6 @@ laptops should work - CPU level and graphics drivers are detected - but have not
 | `files/` | those system files: update and snapshot tools, battery limits, ZFSBootMenu config, and so on |
 | `local.conf.example` | every setting of this machine you can change - battery limits, compressed swap, atop, the desktop's memory cap - explained; copy it to `local.conf` to use it |
 | `LICENSE` | the MIT license |
-| `PACKED` | in a packed archive only: which version of the scripts this is |
 
 ## What it assumes
 
@@ -73,7 +72,7 @@ laptops should work - CPU level and graphics drivers are detected - but have not
 4. Get the scripts onto the live system, one of these ways:
    - **From GitHub**, straight onto the live system (it is online already):
 
-         wget -O scripts.tar.gz https://github.com/kt97679/gentoo-zfs-laptop/archive/refs/heads/main.tar.gz
+         wget -O scripts.tar.gz https://github.com/kt97679/gentoo-zfs-laptop/archive/refs/heads/master.tar.gz
 
      Logging in from a second computer is still worth it (the next way, without the `scp`): you
      can copy and paste, and `ssh-copy-id` carries your key into the installed system.
@@ -81,7 +80,7 @@ laptops should work - CPU level and graphics drivers are detected - but have not
      only), `rc-service sshd start` and `ip -4 addr` (note the address). On the other computer:
 
          ssh-copy-id root@<address>
-         scp gentoo-laptop-share-*.tar.gz root@<address>:
+         scp scripts.tar.gz root@<address>:          # the archive above, downloaded there
          ssh -t root@<address>
 
      `ssh-copy-id` matters (no key yet: `ssh-keygen` first): the installed system's SSH takes keys
@@ -89,11 +88,11 @@ laptops should work - CPU level and graphics drivers are detected - but have not
      keys, so after the reboot SSH to the same address shows no "host key changed" warning.
 
    - **From a second USB stick:** find it with `lsblk`, then
-     `mkdir /mnt/usb && mount /dev/<sdX1> /mnt/usb && cp /mnt/usb/gentoo-laptop-share-*.tar.gz ~`.
+     `mkdir /mnt/usb && mount /dev/<sdX1> /mnt/usb && cp /mnt/usb/scripts.tar.gz ~` (the archive above,
+     downloaded onto the stick on another computer).
 5. Unpack and enter the folder - the installers refuse to run from anywhere else:
 
-       tar xzf scripts.tar.gz && cd gentoo-zfs-laptop-main            # from GitHub
-       tar xzf gentoo-laptop-share-*.tar.gz && cd gentoo-laptop       # a pack
+       tar xzf scripts.tar.gz && cd gentoo-zfs-laptop-master
 
 6. If the live system has `tmux` (or `screen`), start it now: a dropped SSH connection then does
    not stop the install (`tmux attach` gets you back).
@@ -300,10 +299,10 @@ version) need pinning again.
   (the snapshot schedule, SSH, ZFSBootMenu, the initramfs) are changed there: edit one in
   `~/gentoo-laptop/files/`, then `sudo ./deploy` in `~/gentoo-laptop`: it shows every difference
   and asks before installing. `sudo ./deploy --dry-run` only shows.
-- **A newer version of the scripts** (from GitHub as in step 4, or a pack): unpack it next to the
-  old folder, copy your `local.conf` over and carry over any changes of your own to `files/`
-  (`diff -ru ~/gentoo-laptop <new folder>` shows them), then run `sudo ./deploy` from the new
-  folder and use it from then on.
+- **A newer version of the scripts:** in a git clone of the repository, `git pull`, then
+  `sudo ./deploy`. From GitHub's archive (step 4): unpack it next to the old folder, copy your
+  `local.conf` over and carry over any changes of your own to `files/` (`diff -ru ~/gentoo-laptop
+  <new folder>` shows them), then run `sudo ./deploy` from the new folder and use it from then on.
 - **Firmware** (BIOS, and other devices that support it) updates through fwupd:
   `sudo fwupdmgr refresh && sudo fwupdmgr get-updates`, then `sudo fwupdmgr update` - on the
   charger; the reboot applies it. fwupd's daemon starts by itself when needed.

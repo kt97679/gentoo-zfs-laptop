@@ -356,6 +356,25 @@ copy_live_ssh() {   # into $TARGET: the live session's SSH login key and the hos
     echo "SSH: $n host key(s) from the live session$([ "$n" -gt 0 ] || echo ' (none made by it) - new ones at first start')"
 }
 
+copy_checkout() {   # copy_checkout SRC DEST NEWPATH - the checkout SRC copied to DEST, a path that is NEWPATH once
+    # the new system runs. cp -a alone would break a checkout with linked checkouts in its subfolders
+    # (branches of the same repository checked out there, git worktree): each side of such a link holds
+    # the other's absolute path - the live system's, or the computer's it was copied from. So for each
+    # subfolder whose .git file points into this repository's .git/worktrees, both sides are rewritten
+    # for NEWPATH - what `git worktree repair` does, without needing git here. Anything else is copied
+    # as cp -a copies it.
+    local src="$1" dest="$2" new="$3" f sub name
+    cp -a "$src" "$dest" || return 1
+    [ -d "$dest/.git/worktrees" ] || return 0
+    for f in "$dest"/*/.git; do
+        [ -f "$f" ] || continue
+        name="$(sed -n 's|^gitdir: .*/\.git/worktrees/\([^/]*\)$|\1|p' "$f")"
+        [ -n "$name" ] && [ -f "$dest/.git/worktrees/$name/gitdir" ] || continue
+        sub="$(basename "$(dirname "$f")")"
+        printf '%s\n' "$new/$sub/.git" > "$dest/.git/worktrees/$name/gitdir"
+        printf 'gitdir: %s\n' "$new/.git/worktrees/$name" > "$f"
+    done
+}
 swap_setup() {   # in $TARGET: the swap partition SWAP_PARTUUID, opened at boot by the dmcrypt service
     # (sys-fs/cryptsetup, boot runlevel) with a new random key, made a swap there and used through
     # fstab; zswap.start (files/) puts zswap in front of it. Appended after the package wrote its
@@ -714,7 +733,7 @@ step "This checkout in $USERNAME's home (for install-unity.sh and later ./deploy
 if [ -e "$TARGET/home/$USERNAME/gentoo-laptop" ]; then
     echo "/home/$USERNAME/gentoo-laptop exists - left as it is"
 else
-    cp -a "$HERE" "$TARGET/home/$USERNAME/gentoo-laptop"
+    copy_checkout "$HERE" "$TARGET/home/$USERNAME/gentoo-laptop" "/home/$USERNAME/gentoo-laptop"
     chroot "$TARGET" chown -R "$USERNAME:$USERNAME" "/home/$USERNAME/gentoo-laptop"
     echo "copied to /home/$USERNAME/gentoo-laptop (owned by $USERNAME)"
 fi

@@ -12,3 +12,7 @@ __pycache__/
 *.rej
 # this machine's own settings (deploy installs it; local.conf.example is the template)
 local.conf
+# the project's own notebook and kit, when this is the author's checkout (branches of the same
+# repository checked out in these folders; never published)
+/notebook/
+/kit/
