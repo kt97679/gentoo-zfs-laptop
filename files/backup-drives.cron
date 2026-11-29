@@ -1,0 +1,8 @@
+# /etc/cron.d/backup-drives - hourly backups to the backup drives that are plugged in and unlocked
+# (deployed by ./deploy, group base). backup-drives runs each drive's own backup.sh for every host
+# on it; its log, of the last run that found a drive: /var/log/backup-drives.log; backup.sh's own
+# logs: /var/log/backup-script. Drives are mounted by udisks once unlocked in the desktop, so the
+# backups run while someone is logged in with the drive attached. A run still going an hour later
+# makes the next one end at once.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+3 * * * * root backup-drives --log

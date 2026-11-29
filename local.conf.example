@@ -128,6 +128,22 @@
 # one channel for the radio is the fastest - else 6 (2.4 GHz) or 36 (5 GHz).
 #HOTSPOT_CHANNEL=0
 
+# --- Backups to USB drives (hourly: /usr/local/sbin/backup-drives) ------------------------------
+# Every hour, each backup drive that is plugged in and unlocked - mounted at /run/media/USER/backup-
+# and a name, with the backup script backup.sh at its top - gets a backup of every host it keeps a
+# directory for. root runs the drive's own backup.sh, so it must be root's alone; but a drive made
+# on another computer can claim any owner, so only this setting tells a stranger's stick named
+# backup-something from your drives.
+# Takes effect: at the next run (hourly at :03), or now with:  sudo backup-drives
+# "backup-drives --list" shows each drive mounted, its UUID and whether it would be used.
+# "backup-drives --add" (as yourself, with the drive unlocked) puts the UUID of every drive mounted
+# now on this line here in local.conf and runs deploy - one drive after the other is fine.
+# The UUIDs of your backup drives, separated by commas: the LUKS container's on an encrypted drive
+# (also the part after luks- in its /dev/mapper name), else the file system's. A drive not listed
+# is skipped, and /var/log/backup-drives.log names its UUID. Empty (the default): every drive named
+# backup-something is used. A value that is not such a list: no drive, until it is fixed.
+#BACKUP_DRIVES=
+
 # --- Not here ------------------------------------------------------------------------------------
 # Whole configuration files are still changed in files/ and deployed: the snapshot schedule
 # (files/sanoid.conf), SSH (files/sshd-keys-only.conf), ZFSBootMenu (files/zfsbootmenu-config.yaml)

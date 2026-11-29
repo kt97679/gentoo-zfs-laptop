@@ -1,0 +1,214 @@
+#!/bin/bash
+# /usr/local/sbin/backup-drives - backups to the backup drives that are plugged in and unlocked: runs
+# each drive's own backup.sh once for every host directory on the drive - this laptop's, and those of
+# the other machines it copies over SSH. Hourly at :03 from /etc/cron.d/backup-drives; both files
+# are deployed by ./deploy (group base).
+#   sudo backup-drives          a run now, its output here
+#   sudo backup-drives --log    the same into /var/log/backup-drives.log, which each run replaces; a
+#                               run that finds no drive leaves it as it was (cron's way)
+#   backup-drives --list        what a run would do, and each drive's UUID (for BACKUP_DRIVES); runs
+#                               nothing, needs no root
+#   backup-drives --add [DIR]   adds the UUID of every backup drive mounted now to BACKUP_DRIVES in
+#                               local.conf of the gentoo-laptop checkout DIR (default: the one deploy
+#                               last ran from, /var/lib/deploy/checkout), then runs its deploy, which
+#                               shows the change and asks. Run as the checkout's owner; with sudo it
+#                               goes back to the user who ran sudo. No local.conf yet: made from
+#                               local.conf.example. The first drive listed ends "every drive".
+# A backup drive is a file system mounted at /run/media/USER/backup-NAME (udisks, once you unlocked
+# it in the desktop; /media/USER/... on Debian-built udisks) with backup.sh at its top: the backup
+# script of github.com/kt97679/misc (backup-script/backup.sh), which keeps one directory per host
+# beside it and takes the host as its argument. Every directory there whose name is a host name
+# (letters, digits, . and -) is a host, except archive (copies of retired machines, kept and not
+# continued); lost+found and dot directories never are.
+# root runs code from that drive, so a drive is used only when
+#   - its top directory and backup.sh are owned by root and writable by root alone, and backup.sh
+#     is a regular file: nobody but root on this laptop can have changed them - and
+#   - BACKUP_DRIVES (local.conf) lists its UUID, when that setting is set: a file system made on
+#     another computer can carry any owners, so only this tells a stranger's stick named backup-x
+#     from yours. The UUID is the LUKS container's on an encrypted drive (udisks names the unlocked
+#     device /dev/mapper/luks-UUID), else the file system's; --list shows it.
+# Each host's backup.sh gets SUDO_USER=USER (the account in the mount path: backup.sh logs in to
+# the other machines as that user) and SSH_AUTH_SOCK=HOME/.ssh/agent when that socket exists (an
+# agent your login starts there, ssh-agent -a ~/.ssh/agent). For the other machines root also needs
+# their host keys in /root/.ssh/known_hosts: backup.sh connects with BatchMode, which never asks.
+# A host that fails does not stop the others. A run that finds the previous one still going (a
+# long first copy) ends at once. Exit status: 0 when every backup.sh succeeded or no drive is
+# mounted, 1 when one failed or a drive was not used, 2 for a wrong call.
+set -u
+shopt -s nullglob
+MEDIA="${BACKUP_MEDIA:-/run/media /media}"                    # (tests point
+LOG="${BACKUP_DRIVES_LOG:-/var/log/backup-drives.log}"        #  these
+LOCK="${BACKUP_DRIVES_LOCK:-/run/backup-drives.lock}"         #  elsewhere)
+DEPLOY_STATE="${BACKUP_DRIVES_DEPLOY_STATE:-/var/lib/deploy}"
+# local_setting NAME DEFAULT PATTERN - this machine's NAME from /etc/gentoo-laptop/local.conf
+# (local.conf in the gentoo-laptop checkout, installed by ./deploy; local.conf.example explains
+# every setting) when it is set and the whole value matches PATTERN, an extended regex; otherwise
+# DEFAULT, and a bad value is said on stderr. Every file that reads local.conf has this same copy.
+LOCAL_CONF="${LOCAL_CONF:-/etc/gentoo-laptop/local.conf}"   # (tests point it elsewhere)
+local_setting() {
+    _ls=""
+    [ ! -r "$LOCAL_CONF" ] || _ls="$(sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$LOCAL_CONF" | tail -n 1)"
+    if [ -z "$_ls" ]; then printf '%s\n' "$2"
+    elif printf '%s\n' "$_ls" | grep -Eqx -- "$3"; then printf '%s\n' "$_ls"
+    else echo "${0##*/}: $1=$_ls in $LOCAL_CONF is not valid - ${2:-the default} instead" >&2; printf '%s\n' "$2"; fi
+}
+# A list has no spaces; the reader's complaint about a bad value has. A bad list must not mean
+# "every drive" (the default), so then no drive is used until it is fixed.
+DRIVES=$(local_setting BACKUP_DRIVES '' '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(,[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})*' 2>&1)
+DRIVES_RE='[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(,[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})*'   # the same, for --add
+case "$DRIVES" in
+    *' '*) BAD_DRIVES="backup-drives: BACKUP_DRIVES in $LOCAL_CONF is not a list of UUIDs - no drive is used until it is fixed" ;;
+    *) BAD_DRIVES="" ;;
+esac
+
+usage() { echo "usage: backup-drives [--log | --list | --add [DIR]]" >&2; exit 2; }
+mode=run
+case "${1:-}" in
+    '') ;;
+    --log) mode=log ;;
+    --list) mode=list ;;
+    --add) mode=add ;;
+    *) usage ;;
+esac
+if [ "$mode" = add ]; then [ $# -le 2 ] || usage; else [ $# -le 1 ] || usage; fi
+if [ "$mode" = add ] && [ "$(id -u)" = 0 ]; then   # it edits the user's file: as the user
+    [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && exec runuser -u "$SUDO_USER" -- bash "$0" "$@"
+    echo "backup-drives --add: run it as the checkout's owner, not as root" >&2; exit 2
+fi
+case "$mode" in list|add) ;; *) [ "$(id -u)" = 0 ] || { echo "backup-drives: needs root - sudo backup-drives" >&2; exit 2; } ;; esac
+
+root_only() {   # root_only PATH - owned by root and writable by root alone
+    local m
+    m=$(stat -c '%u %a' -- "$1" 2>/dev/null) || return 1
+    [ "${m% *}" = 0 ] && [ $(( 8#${m#* } & 8#022 )) = 0 ]
+}
+drive_uuid() {  # drive_uuid MOUNTPOINT - the LUKS container's UUID on an encrypted drive, else the file system's
+    local src luks
+    src=$(findmnt -no SOURCE --mountpoint "$1" 2>/dev/null) || return 1
+    src=${src%%\[*}                                   # a btrfs subvolume: /dev/...[/subvol]
+    luks=$(lsblk -nsP -o FSTYPE,UUID -- "$src" 2>/dev/null | sed -n 's/^FSTYPE="crypto_LUKS" UUID="\([^"]*\)"$/\1/p' | head -n 1)
+    if [ -n "$luks" ]; then echo "$luks"; else lsblk -ndo UUID -- "$src" 2>/dev/null; fi
+}
+took() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
+add_drives() {  # add_drives [DIR] - --add: the UUIDs of the drives mounted now into DIR's local.conf, then its deploy
+    local dir=$1 conf ex cur new="" value m d uuid found=0 n tmp
+    if [ -z "$dir" ] && [ -r "$DEPLOY_STATE/checkout" ]; then dir=$(cat "$DEPLOY_STATE/checkout"); fi
+    if [ -z "$dir" ]; then
+        echo "backup-drives: deploy has not recorded its checkout yet - name it: backup-drives --add ~/gentoo-laptop" >&2; return 2
+    fi
+    dir=${dir%/} conf="${dir%/}/local.conf" ex="${dir%/}/local.conf.example"
+    if [ ! -f "$dir/deploy" ] || [ ! -f "$ex" ]; then
+        echo "backup-drives: $dir is not a gentoo-laptop checkout (no deploy or local.conf.example)" >&2; return 2
+    fi
+    if [ -L "$conf" ]; then echo "backup-drives: $conf is a symbolic link - deploy refuses those" >&2; return 2; fi
+    if { [ -e "$conf" ] && [ ! -w "$conf" ]; } || { [ ! -e "$conf" ] && [ ! -w "$dir" ]; }; then
+        echo "backup-drives: $conf is not yours to change - run it as the checkout's owner" >&2; return 2
+    fi
+    cur=$(sed -n 's/^BACKUP_DRIVES=\([^[:space:]#]*\).*/\1/p' "$conf" 2>/dev/null | tail -n 1)
+    if [ -n "$cur" ] && ! printf '%s\n' "$cur" | grep -Eqx -- "$DRIVES_RE"; then
+        echo "backup-drives: BACKUP_DRIVES=$cur in $conf is not a list of UUIDs - fix it first" >&2; return 1
+    fi
+    for m in $MEDIA; do
+        for d in "$m"/*/backup-*/; do
+            d=${d%/}
+            uuid=$(drive_uuid "$d") || uuid=""
+            if [ -z "$uuid" ]; then echo "$d: no UUID found (not a mounted drive?) - skipped"; continue; fi
+            found=$((found + 1))
+            case ",$cur,$new," in *",$uuid,"*) echo "$d: UUID $uuid already listed"; continue ;; esac
+            new="${new:+$new,}$uuid"
+            echo "$d: UUID $uuid added"
+            if [ ! -e "$d/backup.sh" ]; then
+                echo "   no backup.sh at its top yet: nothing is backed up to it until there is one (root's, 0755)"
+            elif ! root_only "$d" || ! root_only "$d/backup.sh" || [ -L "$d/backup.sh" ] || [ ! -f "$d/backup.sh" ]; then
+                echo "   not used until its top and backup.sh are root's alone:"
+                echo "   sudo chown root:root '$d' '$d/backup.sh' && sudo chmod 755 '$d' '$d/backup.sh'"
+            fi
+        done
+    done
+    if [ "$found" = 0 ]; then echo "backup-drives: no backup drive mounted (none of $MEDIA has USER/backup-*) - unlock it first" >&2; return 1; fi
+    if [ -z "$new" ]; then echo "nothing to add"; return 0; fi
+    value="${cur:+$cur,}$new"
+    [ -e "$conf" ] || { cp -- "$ex" "$conf" && echo "$conf: made from local.conf.example"; } || return 1
+    tmp=$(mktemp) || return 1
+    n=$(grep -n '^BACKUP_DRIVES=' "$conf" | tail -n 1 | cut -d: -f1)
+    if [ -n "$n" ]; then sed "${n}s/^BACKUP_DRIVES=[^[:space:]#]*/BACKUP_DRIVES=$value/" "$conf"
+    else
+        n=$(grep -n '^#BACKUP_DRIVES=' "$conf" | tail -n 1 | cut -d: -f1)
+        if [ -n "$n" ]; then sed "${n}a BACKUP_DRIVES=$value" "$conf"
+        else cat "$conf"; [ -z "$(tail -c 1 "$conf")" ] || echo; echo "BACKUP_DRIVES=$value"; fi
+    fi > "$tmp" && cat "$tmp" > "$conf"
+    rm -f "$tmp"
+    echo "$conf: BACKUP_DRIVES=$value"
+    [ -n "$cur" ] || echo "Until now any backup-* drive was used; from now on only the listed ones: add each of your drives."
+    echo "deploy installs it:"
+    if "$dir/deploy"; then return 0; fi
+    echo "local.conf is changed but not installed - when ready: cd '$dir' && sudo ./deploy"; return 1
+}
+
+if [ "$mode" = add ]; then add_drives "${2:-}"; exit $?; fi
+
+scripts=()
+for m in $MEDIA; do for s in "$m"/*/backup-*/backup.sh; do scripts+=("$s"); done; done
+if [ ${#scripts[@]} = 0 ]; then
+    [ "$mode" = log ] || echo "backup-drives: no backup drive mounted (none of $MEDIA has USER/backup-*/backup.sh)"
+    exit 0
+fi
+if [ "$mode" != list ]; then
+    exec 9>>"$LOCK" || exit 1
+    if ! flock -n 9; then
+        [ "$mode" = log ] || echo "backup-drives: the previous run is still going - this one ends"
+        exit 0
+    fi
+    [ "$mode" = run ] || exec >"$LOG" 2>&1 </dev/null
+fi
+
+echo "backup-drives: $(date '+%F %T'), ${#scripts[@]} drive(s)"
+[ -z "$BAD_DRIVES" ] || echo "$BAD_DRIVES"
+rc=0 ran=0 failed=0
+for s in "${scripts[@]}"; do
+    drive=${s%/backup.sh}
+    user=${drive%/*}; user=${user##*/}
+    echo "== $drive"
+    uuid=$(drive_uuid "$drive") || uuid=""
+    if [ -n "$BAD_DRIVES" ]; then listed=bad
+    elif [ -z "$DRIVES" ]; then listed=any
+    elif [ -n "$uuid" ] && case ",$DRIVES," in *",$uuid,"*) true ;; *) false ;; esac; then listed=yes
+    else listed=no; fi
+    case $listed in
+        any) echo "   UUID ${uuid:-unknown} (BACKUP_DRIVES is empty: any backup-* drive is used)" ;;
+        yes) echo "   UUID $uuid, listed in BACKUP_DRIVES" ;;
+        *) echo "   UUID ${uuid:-unknown}, not in BACKUP_DRIVES" ;;
+    esac
+    why=""
+    if ! root_only "$drive" || ! root_only "$s" || [ -L "$s" ] || [ ! -f "$s" ]; then
+        why="its top directory or backup.sh is not root's alone (owned by root, writable by root only, backup.sh a regular file)"
+    elif [ "$listed" = bad ]; then why="BACKUP_DRIVES in $LOCAL_CONF is not valid"
+    elif [ "$listed" = no ] && [ -z "$uuid" ]; then why="its UUID cannot be found (not a mounted drive?)"
+    elif [ "$listed" = no ]; then why="add $uuid to BACKUP_DRIVES in local.conf if this drive is yours"
+    fi
+    if [ -n "$why" ]; then echo "   not used: $why"; rc=1; continue; fi
+    home=$(getent passwd "$user" | cut -d: -f6)
+    if [ -z "$home" ]; then echo "   not used: $user (from the mount path) is no account here"; rc=1; continue; fi
+    sock="$home/.ssh/agent"
+    if [ -S "$sock" ]; then echo "   account $user, SSH agent $sock"
+    else echo "   account $user, no SSH agent at $sock - only this laptop can be backed up"; sock=""; fi
+    hosts=() others=()
+    for d in "$drive"/*/; do
+        h=${d%/}; h=${h##*/}
+        if [ "$h" != archive ] && [[ $h =~ ^[A-Za-z0-9.-]+$ ]]; then hosts+=("$h"); else others+=("$h"); fi
+    done
+    echo "   hosts: ${hosts[*]:-none}${others[*]:+ (not hosts: ${others[*]})}"
+    for h in "${hosts[@]}"; do
+        if [ "$mode" = list ]; then echo "   would run: $s $h"; continue; fi
+        t=$SECONDS
+        echo "-- $h: started $(date +%T)"
+        if [ -n "$sock" ]; then export SSH_AUTH_SOCK="$sock"; else unset SSH_AUTH_SOCK; fi
+        SUDO_USER="$user" "$s" "$h" </dev/null
+        e=$?
+        ran=$((ran + 1))
+        if [ "$e" = 0 ]; then echo "-- $h: done in $(took $((SECONDS - t)))"
+        else echo "-- $h: FAILED (exit $e) after $(took $((SECONDS - t)))"; failed=$((failed + 1)); rc=1; fi
+    done
+done
+[ "$mode" = list ] || echo "backup-drives: $(date +%T), $ran backup(s), $failed failed"
+exit "$rc"

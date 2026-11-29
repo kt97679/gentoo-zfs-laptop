@@ -15,6 +15,10 @@ www-client/google-chrome         # Google's own build (binary); its licence is a
 net-im/zoom                      # keyword, licence and PipeWire flag are set by the script
 media-video/mpv                  # video player; mplayer-style keys, plays URLs via yt-dlp
 app-misc/glow                    # Markdown in the terminal (GURU, built from source; keyword set by the script)
+app-text/pandoc-bin              # pandoc, between Markdown, Word, HTML, LaTeX...: upstream's own build (keyword
+                                 # set by the script; app-text/pandoc builds a whole Haskell toolchain)
+net-fs/sshfs                     # another machine's folder over SSH: sshfs host:dir ~/mnt; fusermount3 -u ~/mnt
+x11-misc/xclip                   # the X clipboard from the shell: cmd | xclip -sel clip; xclip -sel clip -o
 media-gfx/flameshot              # screenshots (set its keyboard shortcuts once, see notes)
 net-print/cups net-dns/avahi sys-auth/nss-mdns   # printing on a network printer (driverless IPP
                                  # Everywhere / AirPrint); cupsd and avahi-daemon are enabled automatically

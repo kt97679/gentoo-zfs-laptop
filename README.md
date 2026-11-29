@@ -153,6 +153,18 @@ To start the base install over, run `install-gentoo.sh` again; if the pool is st
     `sudo boltctl enroll --policy auto <uuid>`.
 14. Take a snapshot to come back to: `sudo zfs snapshot -r gentoo@base-install`.
 
+**Coming from another computer:** restore your home now, before the desktop (its per-user setup
+then lands on top), with no graphical session running - a running desktop writes its settings
+back over the restored ones. For example from a backup drive:
+`sudo rsync -aHAX --numeric-ids /run/media/$USER/DRIVE/path/home/$USER/ /home/$USER/`, then
+`sudo chmod 755 /home/$USER`. The pool refuses file names that are not valid UTF-8 (old Windows or
+CD names): rsync reports them; rename them on the backup with `convmv`. Applications from other
+packages keep their data, but some need a nudge: **Firefox** opens a new, empty profile when its
+program sits in another place than before (Gentoo's `firefox-bin` is in `/opt/firefox`) - in
+`about:profiles` pick your old one and *Set as default profile*, once. Dock icons of applications
+whose launcher files are named differently here (`firefox-bin.desktop`, LibreOffice's carry its
+version) need pinning again.
+
 ## Phase 4 - the desktop
 
 15. The installer left a copy of this folder in your home: `cd ~/gentoo-laptop`. Edit
@@ -205,6 +217,10 @@ To start the base install over, run `install-gentoo.sh` again; if the pool is st
   session's memory cap slowed it (see "What else it sets up"). The package
   tree also syncs once a day by itself. Its log, `/var/log/world-update.log`, starts afresh each
   month (or past 20 MB), the six before kept compressed; Portage's logs rotate too.
+  After each daily sync and each `world-update`, the number of updates waiting is counted again
+  (`sudo updates-count` counts now). byobu can show it as Ubuntu's byobu does - `12!`, or `12!!`
+  when one fixes a security advisory affecting this system: run `byobu-updates --setup` once, as
+  yourself.
 - **Never run `zpool upgrade`** until ZFSBootMenu has been rebuilt for the new ZFS
   (`sudo update-zbm`; `world-update` does it for you): an older ZFSBootMenu cannot open an
   upgraded pool, and the laptop would not boot.
@@ -231,6 +247,17 @@ To start the base install over, run `install-gentoo.sh` again; if the pool is st
   comes back within a month. `/var/tmp` and the container storage are not snapshotted.
   Snapshots you take yourself (steps 14 and 26) are never pruned: they keep the space of what has
   changed since, until you remove them with `sudo zfs destroy -r gentoo@<name>`.
+- **Backups to USB drives**, if you use the backup script `backup.sh` from
+  github.com/kt97679/misc (backup-script): put it at the top of a drive, as root, with a directory
+  per machine beside it, and name the drive `backup-` and something. Every hour at :03 while the
+  drive is plugged in and unlocked (udisks mounts it at `/run/media/YOU/backup-...`),
+  `backup-drives` runs the drive's own `backup.sh` for each machine directory on it (not
+  `archive`): this laptop's, and the others' over SSH as you - with the agent at `~/.ssh/agent`,
+  and their host keys in root's `known_hosts`. root runs a file from the drive, so the drive's top
+  and `backup.sh` must be root's alone; `BACKUP_DRIVES` in `local.conf` limits it to your drives'
+  UUIDs: with a drive unlocked, `backup-drives --add` adds it and runs deploy (`--list` shows each
+  drive's UUID and whether it is used). `sudo backup-drives` runs it now; the last run's log is
+  `/var/log/backup-drives.log`, backup.sh's own in `/var/log/backup-script`.
 - **Battery** (laptops with charge thresholds, such as ThinkPads): on a dock - any Thunderbolt
   device connected - it charges between 75 and 80 %, which is kinder to a battery that lives
   plugged in; anywhere else to 100 % (other limits: `local.conf`). `battery-limits status` shows
@@ -265,7 +292,7 @@ To start the base install over, run `install-gentoo.sh` again; if the pool is st
   change its value, then `sudo ./deploy`. `local.conf.example` explains every setting - battery
   limits, the size and compression of the compressed swap, zswap, how often atop samples and how
   long it keeps them, the re-dock timings, the desktop's memory cap, the hotspot's name and
-  passphrase - and when each takes effect.
+  passphrase, your backup drives - and when each takes effect.
   deploy checks every line before installing it as `/etc/gentoo-laptop/local.conf`: a misspelt
   name or a bad value stops it. Each laptop keeps its own; one in the folder you install from is
   installed with the system.

@@ -22,8 +22,9 @@
 #      /boot files of kernels whose package is gone (the kernel package leaves them), old source
 #      files and old binary packages;
 #   9. runs the plugins' "after-update" stage;
-#  10. reports configuration files to merge, unread news, security advisories, failed plugins, a
-#      pool key file found in step 7,
+#  10. reports configuration files to merge, unread news, security advisories, what is left to
+#      update (updates-count, if installed: also the count byobu's status line shows), failed
+#      plugins, a pool key file found in step 7,
 #      any log over 50 MB in /var/log or the homes (a safety net for logs nothing trims; logrotate's
 #      dated copies, NAME-YYYYMMDD[.gz], are skipped - logrotate trims them), and whether the run's
 #      cgroup - the desktop session's, from a terminal there - went over its soft memory cap
@@ -240,6 +241,8 @@ case "$rc" in
        while read -r id; do echo "  $id"; done <<<"$affected" ;;
     *) echo "security advisories: glsa-check failed (exit $rc) - run it by hand: glsa-check --test all" ;;
 esac
+# What is left to update now (none, unless excluded or failed), and byobu's count with it
+[ ! -x /usr/local/sbin/updates-count ] || /usr/local/sbin/updates-count || true
 # A safety net for logs nothing trims (an application's own log, a desktop session of months):
 # every log file over 50 MB in /var/log and in the homes - not logrotate's dated copies.
 big="$( { find /var/log -xdev -regextype posix-extended -type f \

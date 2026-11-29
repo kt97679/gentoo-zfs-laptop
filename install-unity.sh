@@ -119,6 +119,7 @@ EOF
 conf package.accept_keywords unity <<'EOF'
 net-im/zoom ~amd64
 app-misc/glow ~amd64
+app-text/pandoc-bin ~amd64
 EOF
 
 step "System files of this project (deploy, group desktop)"

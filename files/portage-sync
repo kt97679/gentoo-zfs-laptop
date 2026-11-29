@@ -2,10 +2,18 @@
 # Sync the Gentoo tree and all overlays once a day (rsync, verified by Gentoo's signed
 # MetaManifest). Waits up to 5 minutes for the network, e.g. right after waking up. cronie's anacron
 # runs /etc/cron.daily once a day whenever the laptop is on (a fixed time would be missed asleep).
-# The last run's output is in /var/log/portage-sync.log.
-LOG=/var/log/portage-sync.log
+# After a good sync, updates-count works out what world-update would install now, for byobu's
+# status line (byobu-updates); it takes up to a minute. The last run's output is in
+# /var/log/portage-sync.log.
+LOG="${PORTAGE_SYNC_LOG:-/var/log/portage-sync.log}"                   # (tests point
+UPDATES_COUNT="${UPDATES_COUNT:-/usr/local/sbin/updates-count}"        #  these elsewhere)
 if ! nm-online -q -t 300; then
     echo "$(date -Is) no network - sync skipped" > "$LOG"
     exit 0
 fi
-{ echo "== $(date -Is)"; emerge --sync --quiet; echo "== exit status $?"; } > "$LOG" 2>&1
+{
+    echo "== $(date -Is)"
+    emerge --sync --quiet; rc=$?
+    echo "== exit status $rc"
+    if [ "$rc" = 0 ] && [ -x "$UPDATES_COUNT" ]; then "$UPDATES_COUNT"; fi
+} > "$LOG" 2>&1

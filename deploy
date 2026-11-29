@@ -4,7 +4,8 @@
 # change. Run it from the checkout, as yourself:
 #     sudo ./deploy              the groups deployed before (every group the first time)
 #     sudo ./deploy --dry-run    show what would change; change nothing
-#     sudo ./deploy --group G    also deploy group G (groups: the first column of deploy.list)
+#     sudo ./deploy --group G    deploy group G - only G this run - and from then on with the
+#                                others (groups: the first column of deploy.list)
 # It shows the checkout's commit and uncommitted changes (git runs as the checkout's owner, never
 # as root), then every new, changed and removed file with diffs, and asks before changing
 # anything. A file changed on this machine since the last deploy is marked; a file dropped from
@@ -17,7 +18,8 @@
 # the scripts' local_setting calls, so an unknown name or a bad value stops deploy - nothing
 # changed. Deleting local.conf removes the installed copy (like a file dropped from deploy.list).
 # The installers use it too:  deploy --root DIR --yes --group NAME   (DIR: the new system).
-# State - what was deployed with checksums, and the groups: /var/lib/deploy/.
+# State - what was deployed with checksums, the groups, and this checkout's path (backup-drives
+# --add edits its local.conf): /var/lib/deploy/.
 set -Eeuo pipefail
 trap 'echo "deploy: unexpected failure in line $LINENO: $BASH_COMMAND" >&2' ERR
 (( EUID == 0 )) || exec sudo -- "$0" "$@"
@@ -177,6 +179,7 @@ write_state() {   # what is installed now: every file of the deployed groups, wi
     for g in "${all_groups[@]}"; do
         if in_selected "$g" || [[ " ${recorded[*]} " == *" $g "* ]]; then echo "$g"; fi
     done > "$state_dir/groups"
+    printf '%s\n' "$repo" > "$state_dir/checkout"
 }
 if [ "${#plan[@]}" = 0 ]; then
     echo "nothing to do ($unchanged files up to date)"

@@ -1,0 +1,71 @@
+#!/bin/sh
+# /usr/local/bin/byobu-updates - the update count in byobu's status line, as byobu's own indicator
+# shows it on Ubuntu: "12!" - 12 packages to update; "12!!" - and a security advisory affects this
+# system; nothing when there is nothing to update. White on red with tmux, like byobu's own.
+# "updates?" when the last count failed (world-update shows why). Byobu's own indicator knows
+# apt, dnf, pacman and others, not Portage. This reads /var/cache/updates-count, which
+# updates-count writes after the daily sync and after world-update - so it costs nothing;
+# sudo updates-count counts again now. Deployed by ./deploy (group base).
+#   byobu-updates --setup   once per user, as that user: links this into byobu's folder of status
+#                           scripts as bin/60_updates (byobu runs each one there, this one every 60
+#                           s, and shows what it prints) and turns on byobu's "custom" status item,
+#                           off by default with tmux. F9 > Toggle status notifications > custom
+#                           turns it off again.
+COUNT_FILE="${UPDATES_COUNT_FILE:-/var/cache/updates-count}"   # (tests point it elsewhere)
+SELF="${BYOBU_UPDATES_SELF:-/usr/local/bin/byobu-updates}"     # what --setup links to
+
+setup() {
+    # byobu's own choice of folder (/usr/lib/byobu/include/dirs): BYOBU_CONFIG_DIR, else ~/.byobu
+    # when it exists, else $XDG_CONFIG_HOME/byobu (~/.config/byobu)
+    dir="${BYOBU_CONFIG_DIR:-}"
+    if [ -z "$dir" ]; then
+        if [ -d "$HOME/.byobu" ]; then dir="$HOME/.byobu"; else dir="${XDG_CONFIG_HOME:-$HOME/.config}/byobu"; fi
+    fi
+    mkdir -p "$dir/bin" || exit 1
+    if [ "$(readlink "$dir/bin/60_updates" 2>/dev/null)" = "$SELF" ]; then
+        echo "$dir/bin/60_updates: there already"
+    else
+        ln -sfn "$SELF" "$dir/bin/60_updates" || exit 1
+        echo "$dir/bin/60_updates -> $SELF"
+    fi
+    status="$dir/status"
+    if [ ! -f "$status" ]; then   # byobu's default, whole: byobu-janitor deletes a status file without screen_upper_left=
+        cp "${BYOBU_PREFIX:-/usr}/share/byobu/status/status" "$status" || exit 1
+        echo "$status: byobu's default copied"
+    fi
+    line=$(grep '^tmux_right=' "$status" | tail -n 1)
+    items=${line#tmux_right=\"}; items=${items%\"}
+    case " $items " in
+        *" custom "*) echo "$status: \"custom\" is on already" ;;
+        *" #custom "*)
+            n=$(grep -n '^tmux_right=' "$status" | tail -n 1 | cut -d: -f1)
+            sed -i "${n}s/\([\" ]\)#custom\([\" ]\)/\1custom\2/" "$status" || exit 1
+            echo "$status: \"custom\" turned on (tmux_right)" ;;
+        *) echo "$status: tmux_right has no \"custom\" item - add it with F9 > Toggle status notifications" ;;
+    esac
+    echo "byobu shows the count from its next status refresh."
+}
+
+case "${1:-}" in
+    '') ;;
+    --setup) setup; exit 0 ;;
+    *) echo "usage: byobu-updates [--setup]" >&2; exit 2 ;;
+esac
+
+[ -r "$COUNT_FILE" ] || exit 0
+read -r updates advisories < "$COUNT_FILE" || exit 0
+case "$updates" in
+    error) text="updates?" icon="" ;;
+    0|*[!0-9]*|'') exit 0 ;;   # nothing to update, or not a count
+    *) text="$updates"
+       case "$advisories" in [1-9]*) icon="!!" ;; *) icon="!" ;; esac ;;
+esac
+if [ "${BYOBU_BACKEND:-}" = tmux ]; then
+    # byobu's own sequence for its indicator: color b r W, the count, color r W, the icon, color --
+    # (byobu's colours in the format, as byobu's own color_tmux has them; byobu reads the line with
+    # a plain read, which turns their "\#" into "#" - and drops a last line without its newline)
+    # shellcheck disable=SC2059
+    printf "#[default]#[fg=brightwhite,bold,bg=red]%s#[default]#[fg=brightwhite,bg=red]%s#[default]#[fg=${BYOBU_LIGHT:-default}]#[bg=${BYOBU_DARK:-default}]\n" "$text" "$icon"
+else
+    printf '%s%s\n' "$text" "$icon"
+fi

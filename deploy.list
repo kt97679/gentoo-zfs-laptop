@@ -20,6 +20,8 @@ base     0755  /etc/shadow-maint/userdel-pre.d/50-zfs-home                      
 base     0755  /etc/shadow-maint/userdel-post.d/50-zfs-home                     files/zfs-home
 base     0644  /etc/udev/rules.d/90-battery-limits.rules                        files/90-battery-limits.rules
 base     0755  /etc/cron.daily/portage-sync                                     files/portage-sync
+base     0755  /usr/local/sbin/updates-count                                    files/updates-count
+base     0755  /usr/local/bin/byobu-updates                                     files/byobu-updates
 base     0644  /etc/sysctl.d/50-arp-one-subnet.conf                             files/50-arp-one-subnet.conf
 base     0755  /usr/local/sbin/hotspot                                          files/hotspot
 base     0644  /etc/NetworkManager/conf.d/50-hotspot-unmanaged.conf             files/nm-hotspot-unmanaged.conf
@@ -28,6 +30,8 @@ base     0644  /etc/default/atop                                                
 base     0644  /etc/cron.d/atop                                                 files/atop.cron
 base     0644  /etc/sanoid/sanoid.conf                                          files/sanoid.conf
 base     0644  /etc/cron.d/sanoid-snapshots                                     files/sanoid-snapshots
+base     0755  /usr/local/sbin/backup-drives                                    files/backup-drives
+base     0644  /etc/cron.d/backup-drives                                        files/backup-drives.cron
 base     0440  /etc/sudoers.d/wheel                                             files/sudoers-wheel
 base     0644  /etc/logrotate.d/world-update                                    files/logrotate-world-update
 base     0644  /etc/logrotate.d/emerge                                          files/logrotate-emerge

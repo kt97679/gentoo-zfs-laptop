@@ -1,0 +1,47 @@
+#!/bin/bash
+# /usr/local/sbin/updates-count - how many packages world-update would install now, and how many
+# security advisories (GLSAs) affect this system, for byobu's status line (byobu-updates shows it).
+# Writes one line, "UPDATES ADVISORIES", to /var/cache/updates-count, readable by everyone:
+# UPDATES is "error" when emerge cannot work out the update (world-update would stop the same
+# way), ADVISORIES "?" when glsa-check fails. Run after the daily sync (/etc/cron.daily/portage-sync)
+# and at the end of world-update; by hand: sudo updates-count. Working out the update takes
+# Portage up to a minute, far too slow for a status line that refreshes every minute - hence the
+# file. It asks emerge exactly what world-update asks (--update --deep --changed-use
+# --with-bdeps=y @world, and @ehooks-rebuild with the gentoo-unity7 overlay), as a --pretend.
+# Deployed by ./deploy (group base).
+set -u
+OUT="${UPDATES_COUNT_FILE:-/var/cache/updates-count}"      # (tests point
+LOCK="${UPDATES_COUNT_LOCK:-/run/updates-count.lock}"      #  these elsewhere)
+[ "$(id -u)" = 0 ] || { echo "updates-count: needs root - sudo updates-count" >&2; exit 2; }
+exec 9>>"$LOCK" || exit 1
+flock -w 900 9 || { echo "updates-count: another count has been running for 15 minutes - not counted" >&2; exit 1; }
+renice -n 10 $$ >/dev/null 2>&1 || true
+ionice -c 3 -p $$ >/dev/null 2>&1 || true
+
+sets=(@world)
+available="$(emerge --list-sets 2>/dev/null)"   # captured first: grep -q in a pipe can SIGPIPE the writer
+grep -qx ehooks-rebuild <<<"$available" && sets+=(@ehooks-rebuild)
+out="$(emerge --pretend --quiet --color=n --update --deep --changed-use --with-bdeps=y "${sets[@]}" 2>&1 </dev/null)"
+rc=$?
+if [ "$rc" = 0 ]; then
+    updates=$(grep -cE '^\[(ebuild|binary) ' <<<"$out")   # each package to merge; not [blocks ...] or [uninstall ...]
+else
+    updates=error
+fi
+grc=0; affected="$(glsa-check --test all 2>/dev/null)" || grc=$?   # 0: none, 6: their IDs listed, else error
+case "$grc" in
+    0) advisories=0 ;;
+    6) advisories=$(grep -c . <<<"$affected") ;;
+    *) advisories="?" ;;
+esac
+
+tmp=$(mktemp "$OUT.XXXXXX") || exit 1
+if ! { printf '%s %s\n' "$updates" "$advisories" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$OUT"; }; then
+    rm -f "$tmp"; echo "updates-count: cannot write $OUT" >&2; exit 1
+fi
+if [ "$updates" = error ]; then
+    echo "updates-count: emerge cannot work out the update (exit $rc) - world-update would stop there too. Its last lines:"
+    tail -n 5 <<<"$out" | sed 's/^/    /'
+    exit 1
+fi
+echo "updates-count: $updates package(s) to update, security advisories affecting this system: $advisories ($OUT)"
