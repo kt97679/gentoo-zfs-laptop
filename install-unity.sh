@@ -123,9 +123,9 @@ app-text/pandoc-bin ~amd64
 EOF
 
 step "System files of this project (deploy, group desktop)"
-# From this checkout (deploy.list): ehooks-from-source, the GNOME Text Editor patch (Gentoo applies
-# /etc/portage/patches/<category>/<package>/ when that package is built from source), redock-watch
-# and its autostart entry. Later changes: edit files/, then sudo ./deploy in the checkout.
+# From this checkout (deploy.list): ehooks-from-source, the GNOME Text Editor patch and the battery
+# indicator's plug-icon patch with its icons (Gentoo applies /etc/portage/patches/<category>/<package>/
+# when that package is built from source), redock-watch and its autostart entry. Later changes: edit files/, then sudo ./deploy in the checkout.
 "$HERE/deploy" --yes --group desktop
 
 ### Overlay #####################################################################

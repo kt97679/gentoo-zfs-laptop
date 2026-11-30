@@ -1,0 +1,38 @@
+# Unity's battery indicator (indicator-power): a plug icon on external power when the battery is
+# not charging - held at a charge limit (UPower: pending-charge; the kernel: "Not charging") or
+# full - instead of the icon it shows when discharging. Charging keeps its lightning bolt.
+# It asks first for unity-battery-NNN-plugged (NNN the level, as for the charging icons); the
+# icons are in files/icons/ (deploy puts them into ubuntu-mono-dark under /usr/local/share/icons).
+# A theme without them gives the usual icons. Gentoo:
+# /etc/portage/patches/unity-indicators/indicator-power/plugged-icons.patch
+# (indicator-power is GPL-3; so is this patch)
+
+diff --git a/src/device.c b/src/device.c
+index 79784f1..d1f0471 100644
+--- a/src/device.c
++++ b/src/device.c
+@@ -448,6 +448,8 @@ indicator_power_device_get_icon_names (const IndicatorPowerDevice * device)
+         break;
+ 
+       case UP_DEVICE_STATE_FULLY_CHARGED:
++        /* on external power and not charging: a plug, where the theme has one (else the names below) */
++        g_ptr_array_add (names, g_strdup_printf("unity-%s-100-plugged", kind_str));
+         g_ptr_array_add (names, g_strdup_printf("unity-%s-full-charged-symbolic", kind_str));
+         g_ptr_array_add (names, g_strdup_printf("unity-%s-full-charging-symbolic", kind_str));
+         g_ptr_array_add (names, g_strdup_printf("unity-gpm-%s-full", kind_str));
+@@ -489,6 +491,15 @@ indicator_power_device_get_icon_names (const IndicatorPowerDevice * device)
+       case UP_DEVICE_STATE_UNKNOWN: /* http://pad.lv/1470080 */
+         suffix_str = get_device_icon_suffix (percentage);
+         index_str = get_closest_10_percent_percentage (percentage);
++        if (state == UP_DEVICE_STATE_PENDING_CHARGE)
++          {
++            /* on external power but not charging (held at a charge limit): a plug over the level,
++               where the theme has one (else the level icons below, as for discharging) */
++            g_ptr_array_add (names, g_strdup_printf ("unity-%s-%s-plugged", kind_str, index_str));
++            index_str_2 = get_fallback_device_icon_index (percentage);
++            if (g_strcmp0 (index_str, index_str_2))
++              g_ptr_array_add (names, g_strdup_printf ("unity-%s-%s-plugged", kind_str, index_str_2));
++          }
+         g_ptr_array_add (names, g_strdup_printf ("unity-%s-%s", kind_str, index_str));
+         g_ptr_array_add (names, g_strdup_printf ("unity-gpm-%s-%s", kind_str, index_str));
+         g_ptr_array_add (names, g_strdup_printf ("%s-%s", kind_str, index_str));

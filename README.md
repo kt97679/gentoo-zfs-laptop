@@ -25,7 +25,7 @@ laptops should work - CPU level and graphics drivers are detected - but have not
 | `deploy`, `deploy.list` | install the system files from `files/` as root-owned copies; both installers use it, and you use it after changing a file |
 | `files/` | those system files: update and snapshot tools, battery limits, ZFSBootMenu config, and so on |
 | `local.conf.example` | every setting of this machine you can change - battery limits, compressed swap, atop, the desktop's memory cap - explained; copy it to `local.conf` to use it |
-| `LICENSE` | the MIT license |
+| `LICENSE` | the MIT license (the icons in `files/icons/` are CC BY-SA, like the theme they come from - see their README) |
 
 ## What it assumes
 
@@ -261,7 +261,8 @@ version) need pinning again.
   device connected - it charges between 75 and 80 %, which is kinder to a battery that lives
   plugged in; anywhere else to 100 % (other limits: `local.conf`). `battery-limits status` shows
   the state; before a trip `sudo battery-limits full` charges to 100 % on the dock too, until you
-  undock or reboot. On the dock between the limits the battery says "Not charging": expected.
+  undock or reboot. On the dock between the limits the battery says "Not charging": expected -
+  the panel's battery icon then shows a plug (a lightning bolt while it charges).
   Laptops without charge thresholds are left alone.
 - **Wi-Fi hotspot** for your own devices, say in a hotel that lets one device in per sign-in:
   connect the laptop (the hotel's Wi-Fi and its sign-in page, or a cable), then
@@ -317,8 +318,9 @@ session, 5/8 of RAM (systemd's `MemoryHigh` without systemd; `SESSION_MEMORY_HIG
 changes it); network settings so that a dock's Ethernet and the Wi-Fi can be on
 the same network at once without NetworkManager dropping both addresses; a small helper that puts
 windows back where they were when you re-dock; container images (with Podman) in
-/var/lib/containers/<user>, outside your home, so backups of /home skip them; a local patch to
-GNOME Text Editor (step 21); sudo through the `wheel` group with root locked; fwupd for firmware
+/var/lib/containers/<user>, outside your home, so backups of /home skip them; local patches to
+GNOME Text Editor (step 21) and to the battery indicator (a plug on external power when the battery
+is not charging); sudo through the `wheel` group with root locked; fwupd for firmware
 updates; a few admin tools (nmap, tcpdump, byobu, vim, git, tmux, htop) and btrfs-progs (mkfs.btrfs,
 btrfs scrub) for drives formatted with btrfs. The comments at the top of each
 script and of each file in `files/` explain the details.
