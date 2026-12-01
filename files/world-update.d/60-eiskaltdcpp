@@ -6,7 +6,8 @@
 #   1. lists the fork's release tags with `git ls-remote` (no GitHub API, no rate limit): vX.Y.Z,
 #      and with EISKALTDCPP_CHANNEL=pre also vX.Y.Z-pre.N; picks the newest;
 #   2. if that is newer than the local ebuild, or there is none: writes eiskaltdcpp-VERSION.ebuild
-#      (Direct Connect only: no BitTorrent, Lua, spellchecking, QML/JS or daemon) and its Manifest
+#      (Direct Connect only: no BitTorrent, Lua, spellchecking, QML/JS or daemon; with build fixes,
+#      no connection traces on stderr, and a fix for quitting) and its Manifest
 #      with `ebuild ... manifest`, which downloads the tag's tarball and records its checksums -
 #      trust on first download, as GitHub tarballs are not signed; the previous ebuild is restored
 #      if anything fails;
@@ -155,6 +156,33 @@ src_prepare() {
 			-e 's/fprintf(stderr, "\[\(CM\|NmdcHub\)::/EK_TRACE(stderr, "[\1::/' "${f}" || die
 		! grep -q 'fprintf(stderr, "\[\(CM\|NmdcHub\)::' "${f}" || die "connection traces left in ${f}"
 	done
+	# Quitting: on Linux main() shuts the core down first, then destroys the main window. With a hub
+	# connected the shutdown never ends: it waits, with no time limit, for every connection
+	# (BufferedSocket::waitShutdown), and a hub window gives its connection back only when it is
+	# closed (HubFrame::closeEvent), which quitting never does - the process stays, and every later
+	# start exits as a second instance. With none, the main window's destructor then removes its
+	# listeners from managers already gone and crashes. 2.5.6 and 3.0.0-pre.3 alike (3.0's checked
+	# quit is macOS-only). The early shutdown becomes: close every hub window, as closing its tab
+	# does; the path right below it then destroys the main window while the core still runs, and
+	# shuts the core down last - the order the original EiskaltDC++ used.
+	local m=eiskaltdcpp-qt/src/main.cpp
+	if [[ -f ${m} ]] && grep -q 'Non-macOS: keep explicit shutdown path' "${m}"; then
+		sed -i '/ret = app\.exec();/,/Non-macOS: keep explicit shutdown path/s/^    dcContext->shutdown();$/    if (qtCtx() \&\& qtCtx()->hubManager()) { for (QObject *o : qtCtx()->hubManager()->getHubs()) if (auto *w = qobject_cast<QWidget *>(o)) w->close(); } \/\/ hubs give their connections back/' \
+			"${m}" || die
+		local early
+		early="$(sed -n '/ret = app\.exec();/,/Non-macOS: keep explicit shutdown path/p' "${m}")"
+		grep -q -- '->hubManager()->getHubs()' <<<"${early}" || die "the hub windows are not closed after the event loop in ${m}"
+		! grep -q 'dcContext->shutdown();' <<<"${early}" || die "an early core shutdown left in ${m}"
+		sed -n '/ctx\.destroyMainWindow();/,/dcContext\.reset();/p' "${m}" \
+			| grep -q 'dcContext->shutdown();' || die "no core shutdown after the main window in ${m}"
+		# The Qt side is torn down after the core and saves files then (~ShortcutManager:
+		# shortcuts.txt; ~SearchBlacklist: searchblacklist) under Util's config path - which the
+		# core's shutdown clears (Util::uninitialize), so they would land in the current directory.
+		# Keep the paths until the process ends.
+		local c=dcpp/DCContext.cpp
+		[[ $(grep -c '^    Util::uninitialize();$' "${c}") == 1 ]] || die "not one Util::uninitialize() in ${c}"
+		sed -i '/^    Util::uninitialize();$/d' "${c}" || die
+	fi
 	cmake_src_prepare
 }
 

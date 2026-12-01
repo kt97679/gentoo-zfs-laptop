@@ -203,7 +203,9 @@ version) need pinning again.
     `~/gentoo-laptop` run `sudo ./deploy --group eiskaltdcpp`, then `sudo world-update` - it writes
     the package and builds it. Releases only by default; for previews put
     `EISKALTDCPP_CHANNEL=pre` in `/etc/world-update.d/60-eiskaltdcpp.conf`. Your existing
-    `~/.config/eiskaltdc++` is read (and may be converted) - copy it first.
+    `~/.config/eiskaltdc++` is read (and may be converted) - copy it first. The package carries a
+    fix for quitting: as released, File > Quit with a hub connected left the program running
+    invisibly (every later start then quit at once), and without one it crashed on the way out.
 25. Bluetooth pairing, display settings, your accounts; `eselect news read`.
 26. Snapshot the finished desktop: `sudo zfs snapshot -r gentoo@clean-desktop`.
 
