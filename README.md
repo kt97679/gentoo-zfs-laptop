@@ -244,9 +244,9 @@ version) need pinning again.
 - **Snapshots** of the system and your home are automatic (sanoid, checked every 15 minutes):
   hourly ones kept for a day, daily for a week, weekly for a month, monthly for three months.
   `zfs list -t snapshot` shows them. `/home/storage`, a dataset of its own for media and other
-  large files, gets the same snapshots but keeps only one monthly, so a deleted file's space comes
-  back within about a month. (Every snapshot exists on all of `/`, `/home`, your home and
-  `/home/storage`, which the USB backup script needs: it copies them from one moment.) `/var/tmp` and the container storage are not snapshotted.
+  large files, gets the same, so a deleted file's space there comes back only after about three
+  months. (Every snapshot exists on all of `/`, `/home`, your home and `/home/storage`, which the
+  USB backup script needs: it copies them from one moment.) `/var/tmp` and the container storage are not snapshotted.
   Snapshots you take yourself (steps 14 and 26) are never pruned: they keep the space of what has
   changed since, until you remove them with `sudo zfs destroy -r gentoo@<name>`.
 - **Backups to USB drives**, if you use the backup script `backup.sh` from

@@ -426,9 +426,9 @@ zfs mount "$POOL/ROOT/default"
 zfs create -o mountpoint=/home "$POOL/home"
 zfs create "$POOL/home/$USERNAME"
 zfs create -o mountpoint=/var/tmp -o com.sun:auto-snapshot=false "$POOL/scratch"
-# Media and other large files, as on dream: beside the homes, not under gentoo/home, so sanoid
-# gives it its own lighter policy (files/sanoid.conf); 1 MiB records suit large files. The owner
-# is set in the chroot, once the user exists.
+# Media and other large files, as on dream: a dataset of its own beside the homes, not under
+# gentoo/home (files/sanoid.conf names it); 1 MiB records suit large files. The owner is set in the
+# chroot, once the user exists.
 zfs create -o mountpoint=/home/storage -o recordsize=1M "$POOL/storage"
 
 zpool set bootfs="$POOL/ROOT/default" "$POOL"
