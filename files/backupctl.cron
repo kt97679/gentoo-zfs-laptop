@@ -1,0 +1,8 @@
+# /etc/cron.d/backupctl - hourly backups into the registered backup directories whose drives are
+# plugged in and unlocked (deployed by ./deploy, group base). backupctl runs backup-host there for
+# every host with backups in it; its log, of the last run that found such a drive:
+# /var/log/backupctl.log; backup-host's own: /var/log/backup-script. Drives are mounted by udisks
+# once unlocked in the desktop, so the backups run while someone is logged in with the drive
+# attached. A run still going an hour later makes the next one end at once.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+3 * * * * root backupctl --run --log

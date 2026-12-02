@@ -246,20 +246,24 @@ version) need pinning again.
   `zfs list -t snapshot` shows them. `/home/storage`, a dataset of its own for media and other
   large files, gets the same, so a deleted file's space there comes back only after about three
   months. (Every snapshot exists on all of `/`, `/home`, your home and `/home/storage`, which the
-  USB backup script needs: it copies them from one moment.) `/var/tmp` and the container storage are not snapshotted.
+  USB backups need when they copy sanoid's snapshots: those from one moment.) `/var/tmp` and the
+  container storage are not snapshotted.
   Snapshots you take yourself (steps 14 and 26) are never pruned: they keep the space of what has
   changed since, until you remove them with `sudo zfs destroy -r gentoo@<name>`.
-- **Backups to USB drives**, if you use the backup script `backup.sh` from
-  github.com/kt97679/misc (backup-script): put it at the top of a drive, as root, with a directory
-  per machine beside it, and name the drive `backup-` and something. Every hour at :03 while the
-  drive is plugged in and unlocked (udisks mounts it at `/run/media/YOU/backup-...`),
-  `backup-drives` runs the drive's own `backup.sh` for each machine directory on it (not
-  `archive`): this laptop's, and the others' over SSH as you - with the agent at `~/.ssh/agent`,
-  and their host keys in root's `known_hosts`. root runs a file from the drive, so the drive's top
-  and `backup.sh` must be root's alone; `BACKUP_DRIVES` in `local.conf` limits it to your drives'
-  UUIDs: with a drive unlocked, `backup-drives --add` adds it and runs deploy (`--list` shows each
-  drive's UUID and whether it is used). `sudo backup-drives` runs it now; the last run's log is
-  `/var/log/backup-drives.log`, backup.sh's own in `/var/log/backup-script`.
+- **Backups to USB drives**: `backupctl` keeps snapshot backups of `/home` and `/etc` - this
+  laptop's, and other machines' over SSH - in a backup directory on each of your drives
+  (`backup-host` makes them; it began as backup-script of github.com/kt97679/misc). Register a
+  directory once, with the drive unlocked (udisks mounts it at `/run/media/YOU/LABEL`; btrfs,
+  ext4 or xfs): `sudo backupctl --add /run/media/YOU/LABEL/backups` (the drive's top works too)
+  makes and marks it, adds the drive's UUID to `BACKUP_DRIVES` in `local.conf` and runs deploy.
+  `sudo backupctl --run $(hostname -s)` makes this laptop's first backup there; another machine's
+  name instead backs it up over SSH as you, with the agent at `~/.ssh/agent` and its host key in
+  root's `known_hosts`. From then on, every hour at :03 while the drive is plugged in and
+  unlocked, each machine with backups in the directory gets another (on btrfs a read-only
+  snapshot each, on ext4 or xfs hard-linked copies; older ones thinned out). `backupctl --list`
+  shows the directories, their machines and newest backups; `sudo backupctl --remove DIR` forgets
+  one (its backups stay). Logs: `/var/log/backupctl.log` (the last run that found a drive), each
+  machine's in `/var/log/backup-script`.
 - **Battery** (laptops with charge thresholds, such as ThinkPads): on a dock - any Thunderbolt
   device connected - it charges between 75 and 80 %, which is kinder to a battery that lives
   plugged in; anywhere else to 100 % (other limits: `local.conf`). `battery-limits status` shows

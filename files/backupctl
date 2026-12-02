@@ -1,0 +1,380 @@
+#!/bin/bash
+# /usr/local/sbin/backupctl - backups onto USB drives: registers backup directories on them, and runs
+# backup-host (this machine's backup script, /usr/local/sbin) into each registered directory whose
+# drive is plugged in and unlocked, once for every host that has backups there - this machine, and
+# the others it copies over SSH. Hourly at :03 from /etc/cron.d/backupctl; all three files are
+# deployed by ./deploy (group base).
+#   backupctl --list              the registered directories: each drive's UUID, whether it is
+#                                 mounted and where, the hosts in it with their newest backup
+#   backupctl --add DIR           registers DIR, a directory on a drive mounted now (made, root's,
+#                                 if missing - the drive's top is fine): finds the drive and its
+#                                 UUID, puts the marker DIR/.backupctl in it, adds UUID or
+#                                 UUID:PATH (PATH: DIR inside the drive) to BACKUP_DRIVES in
+#                                 local.conf of the checkout deploy last ran from - as the
+#                                 checkout's owner - and runs its deploy, which shows it and asks
+#   backupctl --remove DIR|UUID[:PATH]
+#                                 takes one out the same way (a UUID alone: every directory on
+#                                 that drive); the drive is left as it is
+#   backupctl --run [HOST...]     backups now, into every registered directory that is mounted: of
+#                                 each host with a finished backup there - or of the HOSTs named,
+#                                 a new one's directory made (its first backup); then it is kept up
+#   backupctl --run --log         the same into /var/log/backupctl.log (cron's way), which each run
+#                                 replaces; a run that finds no registered drive leaves it alone
+# --add, --remove and --run need root (they ask sudo themselves); --list does not.
+# Why registered, and by UUID: root runs backup-host into the directory, and backup-host reads each
+# host's .config there as a bash file - so only drives you told this machine about are used. A file
+# system made on another computer can claim any owner; its UUID it would have to copy. The UUID is
+# the LUKS container's on an encrypted drive (udisks names the unlocked device /dev/mapper/luks-UUID),
+# else the file system's. The marker, root's, shows the directory itself was registered: a drive
+# that is not mounted leaves an empty mount point, which is never written to. backup-host writes
+# onto btrfs, ext4, ext3 or xfs.
+# Other machines are copied over SSH as an account here: the one that ran sudo, else USER of a drive
+# mounted at /run/media/USER/... or /media/USER/... (udisks), with its agent at ~/.ssh/agent when
+# that socket exists (ssh-agent -a ~/.ssh/agent); root needs their host keys in
+# /root/.ssh/known_hosts (BatchMode never asks). A host that fails does not stop the others; a run
+# that finds the previous one still going ends at once. Logs: this run's in /var/log/backupctl.log
+# (with --log), each host's own in /var/log/backup-script. Exit status: 0 when every backup succeeded
+# or no registered drive is mounted, 1 when one failed or a registered directory could not be used,
+# 2 for a wrong call.
+set -u
+shopt -s nullglob
+export LC_ALL=C
+LOG="${BACKUPCTL_LOG:-/var/log/backupctl.log}"                 # (tests point
+LOCK="${BACKUPCTL_LOCK:-/run/backupctl.lock}"                  #  these
+DEPLOY_STATE="${BACKUPCTL_DEPLOY_STATE:-/var/lib/deploy}"      #  elsewhere)
+BACKUP_HOST="${BACKUPCTL_BACKUP_HOST:-/usr/local/sbin/backup-host}"
+MEDIA="${BACKUPCTL_MEDIA:-/run/media /media}"                  # udisks mounts a drive at MEDIA/USER/LABEL
+MARKER=.backupctl          # backup-host refuses a BACKUP_ROOT without it
+FSTYPES="btrfs ext4 ext3 xfs"   # what backup-host writes onto
+# local_setting NAME DEFAULT PATTERN - this machine's NAME from /etc/gentoo-laptop/local.conf
+# (local.conf in the gentoo-laptop checkout, installed by ./deploy; local.conf.example explains
+# every setting) when it is set and the whole value matches PATTERN, an extended regex; otherwise
+# DEFAULT, and a bad value is said on stderr. Every file that reads local.conf has this same copy.
+LOCAL_CONF="${LOCAL_CONF:-/etc/gentoo-laptop/local.conf}"   # (tests point it elsewhere)
+local_setting() {
+    _ls=""
+    [ ! -r "$LOCAL_CONF" ] || _ls="$(sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$LOCAL_CONF" | tail -n 1)"
+    if [ -z "$_ls" ]; then printf '%s\n' "$2"
+    elif printf '%s\n' "$_ls" | grep -Eqx -- "$3"; then printf '%s\n' "$_ls"
+    else echo "${0##*/}: $1=$_ls in $LOCAL_CONF is not valid - ${2:-the default} instead" >&2; printf '%s\n' "$2"; fi
+}
+# The registered directories: UUID (the drive's top) or UUID:PATH, comma-separated. The reader's
+# complaint about a bad value has spaces, a list none - and a bad list means no directory at all.
+DRIVES=$(local_setting BACKUP_DRIVES '' '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(:[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*)?(,[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(:[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*)?)*' 2>&1)
+DRIVES_RE='[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(:[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*)?(,[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(:[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*)?)*'   # the same, for --add and --remove
+UUID_RE='[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+NAME_RE='[A-Za-z0-9_][A-Za-z0-9._-]*'                # a directory name in PATH
+BAD=""
+case "$DRIVES" in
+    *' '*) BAD="backupctl: BACKUP_DRIVES in $LOCAL_CONF is not a list of UUID or UUID:PATH - no directory is used until it is fixed"; DRIVES="" ;;
+esac
+ENTRIES=()
+[ -z "$DRIVES" ] || IFS=, read -ra ENTRIES <<<"$DRIVES"
+
+usage() { sed -n '2,/^set -u$/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+args=("$@")
+mode=${1:-}; [ $# = 0 ] || shift
+LOGGING=""
+case "$mode" in
+    --list) [ $# = 0 ] || usage ;;
+    --add|--remove) [ $# = 1 ] && [ -n "$1" ] || usage ;;
+    --run)
+        if [ "${1:-}" = --log ]; then LOGGING=1; shift; fi
+        for h in "$@"; do
+            [[ $h =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || { echo "backupctl: not a host name: '$h'" >&2; exit 2; }
+        done ;;
+    -h|--help) usage ;;
+    *) usage ;;
+esac
+if [ "$mode" != --list ] && [ "$(id -u)" != 0 ]; then exec sudo -- "$0" "${args[@]}"; fi
+
+root_only() {   # root_only PATH - owned by root and writable by root alone
+    local m
+    m=$(stat -c '%u %a' -- "$1" 2>/dev/null) || return 1
+    [ "${m% *}" = 0 ] && [ $(( 8#${m#* } & 8#022 )) = 0 ]
+}
+drive_uuid() {  # drive_uuid SOURCE - the LUKS container's UUID on an encrypted drive, else the file system's
+    local src=${1%%\[*} luks                          # a btrfs subvolume: /dev/...[/subvol]
+    luks=$(lsblk -nsP -o FSTYPE,UUID -- "$src" 2>/dev/null | sed -n 's/^FSTYPE="crypto_LUKS" UUID="\([^"]*\)"$/\1/p' | head -n 1)
+    if [ -n "$luks" ]; then echo "$luks"; else lsblk -ndo UUID -- "$src" 2>/dev/null; fi
+}
+mounts() {      # mounts [-T PATH] - TARGET, SOURCE and FSTYPE of every mount (or PATH's), tab-separated
+    local t s f
+    findmnt -rn -o TARGET,SOURCE,FSTYPE "$@" 2>/dev/null | while read -r t s f; do
+        printf '%b\t%b\t%s\n' "$t" "$s" "$f"          # (-r writes a space in a name as \x20)
+    done
+}
+scan_mounts() { # the mounts backup-host could write onto, with their drives' UUIDs: M_TARGET M_SOURCE M_FSTYPE M_UUID
+    local t s f u
+    M_TARGET=() M_SOURCE=() M_FSTYPE=() M_UUID=()
+    while IFS=$'\t' read -r t s f; do
+        case " $FSTYPES " in *" $f "*) ;; *) continue ;; esac
+        case "$s" in /dev/*) ;; *) continue ;; esac
+        u=$(drive_uuid "$s") && [ -n "$u" ] || continue
+        M_TARGET+=("$t") M_SOURCE+=("$s") M_FSTYPE+=("$f") M_UUID+=("$u")
+    done < <(mounts)
+}
+why_not() {     # why_not UUID - why DIR cannot be backed up into ('' when it can)
+    local m=$DIR/$MARKER u
+    if [ ! -d "$DIR" ]; then echo "$DIR is missing - sudo backupctl --add $DIR makes it"
+    elif [ "$(readlink -f -- "$DIR")" != "$DIR" ]; then echo "$DIR leads through a symbolic link"
+    elif [ ! -e "$m" ] && [ ! -L "$m" ]; then echo "no marker ($MARKER) in it - sudo backupctl --add $DIR, if it is yours"
+    elif [ -L "$m" ] || [ ! -f "$m" ]; then echo "its marker $MARKER is not a regular file"
+    elif ! root_only "$DIR" || ! root_only "$m"; then echo "it or its marker is not root's alone (owned by root, writable by root only)"
+    elif u=$(sed -n 's/^uuid=//p' "$m" | head -n 1); [ "$u" != "$1" ]; then
+        echo "its marker was written for another drive (uuid=${u:-none}) - sudo backupctl --add $DIR, if it is this drive's now"
+    fi
+}
+state() {       # state UUID PATH - where the registered directory is now: DIR MNT SRC FST, and WHY it cannot
+                # be used ('' when it can: the first mount of the drive where it can); 1 when not mounted
+    local i
+    DIR="" MNT="" SRC="" FST="" WHY=""
+    for i in "${!M_UUID[@]}"; do
+        [ "${M_UUID[$i]}" = "$1" ] || continue
+        MNT=${M_TARGET[$i]} SRC=${M_SOURCE[$i]} FST=${M_FSTYPE[$i]}
+        DIR=$MNT; [ "$2" = . ] || DIR=${MNT%/}/$2
+        WHY=$(why_not "$1")
+        [ -n "$WHY" ] || return 0
+    done
+    [ -n "$MNT" ]
+}
+backups() {     # backups HOSTDIR - its finished backups (named by date, with .complete, as backup-host makes them), oldest first
+    local b
+    for b in "$1"/????-??-??_??:??:??_*/.complete; do b=${b%/.complete}; echo "${b##*/}"; done
+}
+hosts_in() {    # hosts_in DIR - its directories with a finished backup, by name
+    local d
+    for d in "$1"/*/; do
+        d=${d%/}
+        [ ! -L "$d" ] && [ -n "$(backups "$d" | head -n 1)" ] && echo "${d##*/}"
+    done
+}
+entry() {       # entry ENTRY - its UUID and PATH ('.': the drive's top)
+    E_UUID=${1%%:*}; E_PATH=.
+    case "$1" in *:*) E_PATH=${1#*:} ;; esac
+}
+
+# --- --list ----------------------------------------------------------------------------------------
+list() {
+    local e h n others newest
+    [ -z "$BAD" ] || echo "$BAD"
+    if [ ${#ENTRIES[@]} = 0 ]; then
+        [ -n "$BAD" ] || echo "backupctl: no backup directory registered (BACKUP_DRIVES in $LOCAL_CONF) - sudo backupctl --add DIR registers one"
+        return 0
+    fi
+    scan_mounts
+    for e in "${ENTRIES[@]}"; do
+        entry "$e"
+        echo "$e"
+        if ! state "$E_UUID" "$E_PATH"; then echo "   not mounted (the drive is not plugged in, or not unlocked)"; continue; fi
+        echo "   $DIR - on $SRC ($FST) mounted at $MNT"
+        if [ -n "$WHY" ]; then echo "   not used: $WHY"; continue; fi
+        n=0
+        while IFS= read -r h; do
+            newest=$(backups "$DIR/$h" | tail -n 1)
+            printf '   %-20s %5d backup(s), the newest %s (UTC)\n' "$h" "$(backups "$DIR/$h" | wc -l)" "$newest"
+            n=$((n + 1))
+        done < <(hosts_in "$DIR")
+        [ "$n" != 0 ] || echo "   no host has a finished backup here yet - sudo backupctl --run HOST makes the first"
+        others=$(for h in "$DIR"/*/; do h=${h%/}; [ -n "$(backups "$h" | head -n 1)" ] || printf '%s ' "${h##*/}"; done)
+        [ -z "$others" ] || echo "   not hosts (no finished backup): ${others% }"
+    done
+}
+
+# --- --add and --remove: the checkout's local.conf ---------------------------------------------------
+resolve() {     # resolve PATH - PATH made absolute and resolved: P, on the drive mounted there: MNT SRC FST
+                # UUID, and P inside it: REL ('.': its top); says why not and returns 1
+    local e line
+    P=$(realpath -m -- "$1") || { echo "backupctl: cannot resolve $1" >&2; return 1; }
+    e=$P; while [ ! -e "$e" ]; do e=${e%/*}; e=${e:-/}; done
+    line=$(mounts -T "$e" | head -n 1)
+    IFS=$'\t' read -r MNT SRC FST <<<"$line"
+    if [ -z "$MNT" ]; then echo "backupctl: no mount found for $e" >&2; return 1; fi
+    if [ "$MNT" = / ]; then echo "backupctl: $P is on the system's own file system (/), not on a drive of its own" >&2; return 1; fi
+    case " $FSTYPES " in *" $FST "*) ;; *)
+        echo "backupctl: $P is on $FST (mounted at $MNT) - backup-host writes onto btrfs, ext4, ext3 or xfs (is the drive mounted?)" >&2; return 1 ;;
+    esac
+    case "$SRC" in /dev/*) ;; *) echo "backupctl: $MNT is not on a drive ($SRC)" >&2; return 1 ;; esac
+    UUID=$(drive_uuid "$SRC")
+    [[ $UUID =~ ^$UUID_RE$ ]] || { echo "backupctl: no UUID found for $SRC${UUID:+ (it says $UUID)}" >&2; return 1; }
+    if [ "$P" = "$MNT" ]; then REL=.; else REL=${P#"${MNT%/}"/}; fi
+    [ "$REL" = . ] || [[ $REL =~ ^$NAME_RE(/$NAME_RE)*$ ]] || {
+        echo "backupctl: $REL (in $MNT): directory names of letters, digits, ., _ and -, none starting with a dot" >&2; return 1; }
+}
+write_conf() {  # write_conf CONF EXAMPLE VALUE - BACKUP_DRIVES=VALUE in CONF (made from EXAMPLE if missing): the last
+                # such line changed (its comment kept), else one put after the example's #BACKUP_DRIVES= line, else at the end
+    local conf=$1 ex=$2 value=$3 tmp n rc
+    [ -e "$conf" ] || { cp -- "$ex" "$conf" && echo "$conf: made from local.conf.example"; } || return 1
+    tmp=$(mktemp) || return 1
+    n=$(grep -n '^BACKUP_DRIVES=' "$conf" | tail -n 1 | cut -d: -f1)
+    if [ -n "$n" ]; then sed "${n}s|^BACKUP_DRIVES=[^[:space:]#]*|BACKUP_DRIVES=$value|" "$conf"
+    else
+        n=$(grep -n '^#BACKUP_DRIVES=' "$conf" | tail -n 1 | cut -d: -f1)
+        if [ -n "$n" ]; then sed "${n}a BACKUP_DRIVES=$value" "$conf"
+        else cat "$conf"; [ -z "$(tail -c 1 "$conf")" ] || echo; echo "BACKUP_DRIVES=$value"; fi
+    fi > "$tmp" && cat "$tmp" > "$conf"
+    rc=$?; rm -f "$tmp"; return "$rc"
+}
+set_drives() {  # set_drives add ENTRY | remove ENTRY [all] - BACKUP_DRIVES in the checkout's local.conf, changed as the
+                # checkout's owner (remove ... all: a UUID alone takes every directory on that drive); then its deploy
+    local dir="" conf ex owner cur new="" e installed as=() list=()
+    [ ! -r "$DEPLOY_STATE/checkout" ] || dir=$(cat "$DEPLOY_STATE/checkout")
+    if [ -z "$dir" ]; then
+        echo "backupctl: deploy has not recorded its checkout yet - run sudo ./deploy in the gentoo-laptop checkout once, then this again" >&2; return 1
+    fi
+    dir=${dir%/} conf="${dir%/}/local.conf" ex="${dir%/}/local.conf.example"
+    if [ ! -f "$dir/deploy" ] || [ ! -f "$ex" ]; then
+        echo "backupctl: $dir (deploy's checkout) is not a gentoo-laptop checkout (no deploy or local.conf.example)" >&2; return 1
+    fi
+    if [ -L "$conf" ]; then echo "backupctl: $conf is a symbolic link - deploy refuses those" >&2; return 1; fi
+    owner=$(stat -c %U -- "$dir") || return 1
+    [ "$owner" = root ] || as=(runuser -u "$owner" --)
+    cur=$(sed -n 's/^BACKUP_DRIVES=\([^[:space:]#]*\).*/\1/p' "$conf" 2>/dev/null | tail -n 1)
+    if [ -n "$cur" ] && [[ ! $cur =~ ^($DRIVES_RE)$ ]]; then
+        echo "backupctl: BACKUP_DRIVES=$cur in $conf is not a list of UUID or UUID:PATH - fix it first" >&2; return 1
+    fi
+    if [ "$1" = add ]; then
+        case ",$cur," in
+            *",$2,"*) new=$cur ;;
+            *) new="${cur:+$cur,}$2" ;;
+        esac
+    else
+        [ -z "$cur" ] || IFS=, read -ra list <<<"$cur"
+        for e in "${list[@]}"; do
+            if [ "$e" = "$2" ] || { [ "${3:-}" = all ] && [ "${e%%:*}" = "$2" ]; }; then continue; fi
+            new="${new:+$new,}$e"
+        done
+        if [ "$new" = "$cur" ]; then echo "backupctl: $2 is not registered (BACKUP_DRIVES=$cur in $conf)" >&2; return 1; fi
+    fi
+    if [ "$new" = "$cur" ]; then
+        installed=$(sed -n 's/^BACKUP_DRIVES=\([^[:space:]#]*\).*/\1/p' "$LOCAL_CONF" 2>/dev/null | tail -n 1)
+        if [ "$installed" = "$cur" ]; then echo "$conf: registered already (BACKUP_DRIVES=$cur)"; return 0; fi
+        echo "$conf: listed already, but not installed yet (deploy has not run since)"
+    else
+        (cd / && "${as[@]}" bash -c "$(declare -f write_conf); write_conf \"\$@\"" write_conf "$conf" "$ex" "$new") || {
+            echo "backupctl: $conf could not be changed" >&2; return 1; }
+        echo "$conf: BACKUP_DRIVES=$new"
+    fi
+    echo "deploy installs it:"
+    if (cd "$dir" && "${as[@]}" ./deploy); then return 0; fi
+    echo "local.conf is changed but not installed - when ready: cd '$dir' && sudo ./deploy"; return 1
+}
+add() {         # add PATH - --add
+    local d c m old="" parts=() where
+    resolve "$1" || return 1
+    where="the directory $REL in it"; [ "$REL" != . ] || where="its top"
+    if [ "$REL" != . ]; then   # down from the drive's top: missing directories made root's, none a link
+        d=${MNT%/}
+        IFS=/ read -ra parts <<<"$REL"
+        for c in "${parts[@]}"; do
+            d=$d/$c
+            if [ ! -e "$d" ] && [ ! -L "$d" ]; then mkdir -m 0755 -- "$d" && echo "$d: made" || return 1
+            elif [ -L "$d" ] || [ ! -d "$d" ]; then echo "backupctl: $d is not a directory" >&2; return 1; fi
+        done
+    fi
+    if [ "$(realpath -e -- "$P" 2>/dev/null)" != "$P" ] || [ "$(mounts -T "$P" | head -n 1 | cut -f1)" != "$MNT" ]; then
+        echo "backupctl: $P changed while it was being made - try again" >&2; return 1
+    fi
+    if ! root_only "$P"; then
+        echo "backupctl: $P must be root's alone, or backup-host refuses it: sudo chown root:root '$P' && sudo chmod 755 '$P'" >&2; return 1
+    fi
+    m=$P/$MARKER
+    if [ -e "$m" ] || [ -L "$m" ]; then
+        if [ -L "$m" ] || [ ! -f "$m" ]; then echo "backupctl: $m is not a regular file" >&2; return 1; fi
+        old=$(sed -n 's/^uuid=//p' "$m" | head -n 1)
+    fi
+    echo "$P: the drive $UUID (on $SRC, $FST, mounted at $MNT), $where"
+    if [ "$old" = "$UUID" ] && root_only "$m"; then echo "$m: there already"
+    else
+        printf '%s\n' "# backupctl's marker: a registered backup directory. backupctl --run backs up into it on a machine" \
+            "# whose BACKUP_DRIVES (local.conf) lists this drive; backup-host refuses a directory without it." \
+            "uuid=$UUID" > "$m.new" && chmod 0644 -- "$m.new" && mv -f -- "$m.new" "$m" || return 1
+        echo "$m: written${old:+ (it said uuid=$old, another drive)}"
+    fi
+    if [ "$REL" = . ]; then set_drives add "$UUID"; else set_drives add "$UUID:$REL"; fi
+}
+remove() {      # remove DIR|UUID[:PATH] - --remove
+    local a=$1
+    if [[ $a =~ ^$UUID_RE$ ]]; then set_drives remove "$a" all; return; fi   # every directory on that drive
+    if [[ ! $a =~ ^$UUID_RE:$NAME_RE(/$NAME_RE)*$ ]]; then
+        resolve "$a" || return 1
+        a=$UUID; [ "$REL" = . ] || a=$UUID:$REL
+        echo "$P: $a"
+    fi
+    set_drives remove "$a"
+}
+
+# --- --run -------------------------------------------------------------------------------------------
+took() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
+run() {         # run [HOST...] - --run
+    local named=("$@") e found=() h hosts acct home sock p t st rc=0 ran=0 failed=0
+    if [ -n "$BAD" ]; then
+        if [ -n "$LOGGING" ]; then echo "$BAD" >"$LOG"; else echo "$BAD"; fi
+        return 1
+    fi
+    scan_mounts
+    for e in "${ENTRIES[@]}"; do entry "$e"; ! state "$E_UUID" "$E_PATH" || found+=("$e"); done
+    if [ ${#found[@]} = 0 ]; then
+        if [ -n "$LOGGING" ]; then :
+        elif [ ${#ENTRIES[@]} = 0 ]; then echo "backupctl: no backup directory registered - sudo backupctl --add DIR registers one"
+        else echo "backupctl: no registered backup directory is mounted (backupctl --list)"; fi
+        [ ${#named[@]} = 0 ]; return
+    fi
+    exec 9>>"$LOCK" || return 1
+    if ! flock -n 9; then
+        [ -n "$LOGGING" ] || echo "backupctl: the previous run is still going - this one ends"
+        return 0
+    fi
+    [ -z "$LOGGING" ] || exec >"$LOG" 2>&1 </dev/null
+    echo "backupctl: $(date '+%F %T'), ${#found[@]} registered backup director$([ ${#found[@]} = 1 ] && echo y || echo ies) mounted"
+    for e in "${found[@]}"; do
+        entry "$e"; state "$E_UUID" "$E_PATH"
+        echo "== $DIR ($e)"
+        if [ -n "$WHY" ]; then echo "   not used: $WHY"; rc=1; continue; fi
+        acct=""
+        if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then acct=$SUDO_USER
+        else
+            for p in $MEDIA; do
+                case "$MNT" in "$p"/*/*) acct=${MNT#"$p"/}; acct=${acct%%/*}; break ;; esac
+            done
+        fi
+        home="" sock=""
+        [ -z "$acct" ] || home=$(getent passwd "$acct" | cut -d: -f6)
+        if [ -z "$acct" ]; then echo "   no account for SSH (no sudo, not mounted at /run/media/USER) - only this machine can be backed up"
+        elif [ -z "$home" ]; then echo "   no account $acct here - only this machine can be backed up"; acct=""
+        elif [ -S "$home/.ssh/agent" ]; then sock="$home/.ssh/agent"; echo "   account $acct, SSH agent $sock"
+        else echo "   account $acct, no SSH agent at $home/.ssh/agent - only this machine can be backed up"; fi
+        if [ ${#named[@]} != 0 ]; then
+            hosts=("${named[@]}")
+            for h in "${hosts[@]}"; do
+                [ -e "$DIR/$h" ] || [ -L "$DIR/$h" ] || { mkdir -m 0755 -- "$DIR/$h" && echo "   $h: its directory made"; } || rc=1
+            done
+        else
+            mapfile -t hosts < <(hosts_in "$DIR")
+        fi
+        echo "   hosts: ${hosts[*]:-none (none has a finished backup here yet - sudo backupctl --run HOST makes the first)}"
+        for h in "${hosts[@]}"; do
+            t=$SECONDS
+            echo "-- $h: started $(date +%T)"
+            (
+                export BACKUP_ROOT="$DIR" EXPECTED_MOUNT_POINT="$MNT" EXPECTED_MOUNT_SOURCE="$SRC"
+                if [ -n "$acct" ]; then export SUDO_USER="$acct"; else unset SUDO_USER; fi
+                if [ -n "$sock" ]; then export SSH_AUTH_SOCK="$sock"; else unset SSH_AUTH_SOCK; fi
+                exec "$BACKUP_HOST" "$h" </dev/null
+            )
+            st=$?
+            ran=$((ran + 1))
+            if [ "$st" = 0 ]; then echo "-- $h: done in $(took $((SECONDS - t)))"
+            else echo "-- $h: FAILED (exit $st) after $(took $((SECONDS - t)))"; failed=$((failed + 1)); rc=1; fi
+        done
+    done
+    echo "backupctl: $(date +%T), $ran backup(s), $failed failed"
+    return "$rc"
+}
+
+case "$mode" in
+    --list) list ;;
+    --add) add "$1" ;;
+    --remove) remove "$1" ;;
+    --run) run "$@" ;;
+esac

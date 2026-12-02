@@ -30,8 +30,9 @@ base     0644  /etc/default/atop                                                
 base     0644  /etc/cron.d/atop                                                 files/atop.cron
 base     0644  /etc/sanoid/sanoid.conf                                          files/sanoid.conf
 base     0644  /etc/cron.d/sanoid-snapshots                                     files/sanoid-snapshots
-base     0755  /usr/local/sbin/backup-drives                                    files/backup-drives
-base     0644  /etc/cron.d/backup-drives                                        files/backup-drives.cron
+base     0755  /usr/local/sbin/backupctl                                        files/backupctl
+base     0755  /usr/local/sbin/backup-host                                      files/backup-host
+base     0644  /etc/cron.d/backupctl                                            files/backupctl.cron
 base     0440  /etc/sudoers.d/wheel                                             files/sudoers-wheel
 base     0644  /etc/logrotate.d/world-update                                    files/logrotate-world-update
 base     0644  /etc/logrotate.d/emerge                                          files/logrotate-emerge
