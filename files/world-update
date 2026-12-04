@@ -26,10 +26,11 @@
 #      update (updates-count, if installed: also the count byobu's status line shows), failed
 #      plugins, a pool key file found in step 7,
 #      any log over 50 MB in /var/log or the homes (a safety net for logs nothing trims; logrotate's
-#      dated copies, NAME-YYYYMMDD[.gz], are skipped - logrotate trims them), and whether the run's
-#      cgroup - the desktop session's, from a terminal there - went over its soft memory cap
-#      (session-memory-limit) while it ran: slowed, never stopped; with how long its tasks waited
-#      on memory meanwhile (memory.pressure "some" total, when the kernel has PSI).
+#      dated copies, NAME-YYYYMMDD[.gz], and atop's daily files are skipped - logrotate and atop
+#      trim them), how big atop's logs grow (a recent day, and all the days atop keeps), and
+#      whether the run's cgroup - the desktop session's, from a terminal there - went over its soft
+#      memory cap (session-memory-limit) while it ran: slowed, never stopped; with how long its
+#      tasks waited on memory meanwhile (memory.pressure "some" total, when the kernel has PSI).
 # Plugins: executable files in /etc/world-update.d, run in name order with the stage as their one
 # argument: "before-update" (after the sync, before the snapshot and the world emerge - e.g. write
 # an ebuild to a local repository) and "after-update" (after the cleanup). A plugin exits 0 for a
@@ -246,7 +247,7 @@ esac
 # A safety net for logs nothing trims (an application's own log, a desktop session of months):
 # every log file over 50 MB in /var/log and in the homes - not logrotate's dated copies.
 big="$( { find /var/log -xdev -regextype posix-extended -type f \
-              ! -regex '.*-[0-9]{8}(\.(gz|xz|zst|bz2|lz4))?' -size +50M || true
+              ! -regex '.*-[0-9]{8}(\.(gz|xz|zst|bz2|lz4))?' ! -regex '/var/log/atop/atop_[0-9]{8}' -size +50M || true
           find /home -mindepth 2 -maxdepth 5 -type f \( -name '*.log' -o -name '*.log.*' \
               -o -name '.xsession-errors*' \) -size +50M || true; } 2>/dev/null | sort)"
 if [ -z "$big" ]; then
@@ -254,6 +255,28 @@ if [ -z "$big" ]; then
 else
     echo "logs over 50 MB - nothing trims them; see whether they need rotation:"
     while read -r f; do printf '  %s %s\n' "$(du -h --apparent-size "$f" | cut -f1)" "$f"; done <<<"$big"
+fi
+# atop trims its own logs after ATOP_DAYS (read here as atop.daily reads it), so what matters is
+# their size: the recent full days' average (today's file still grows) and that times the days
+# kept. Planned: about 13 MB a day (files/atop.default); much more means something starts
+# processes all the time - each one is a record in every sample (12-04: byobu's status bar at
+# its 1 s refresh, 140 a second, 300 MB a day).
+if [ -d /var/log/atop ]; then
+    # shellcheck disable=SC1091   # atop's settings, deployed with this script
+    atop_size="$(trap - ERR; set +eu   # (a subshell: these stay inside)
+        . /etc/default/atop >/dev/null 2>&1
+        keep="${LOGGENERATIONS:-28}"; [[ "$keep" =~ ^[0-9]+$ ]] || keep=28
+        find /var/log/atop -maxdepth 1 -type f -regextype posix-extended -regex '.*/atop_[0-9]{8}' \
+            ! -name "atop_$(date +%Y%m%d)" -printf '%f %s\n' 2>/dev/null | sort | tail -n 7 |
+        awk -v keep="$keep" '
+            function sz(m) { return m >= 1024 ? sprintf("%.1f GB", m / 1024) : sprintf("%d MB", m) }
+            { s += $2; n++ }
+            END { if (!n) exit
+                  day = s / n / 1048576; all = day * keep
+                  printf "atop\047s logs: %s a day lately, about %s with the %d days atop keeps", sz(day), sz(all), keep
+                  if (all > 2048) printf " - more than planned (13 MB a day): see what starts so many processes (atopsar -P, clones/s), or lower ATOP_INTERVAL or ATOP_DAYS in local.conf"
+                  print "" }')"
+    [ -z "$atop_size" ] || echo "$atop_size"
 fi
 mem_limit="$(cat "$mem_cg/memory.high" 2>/dev/null || true)"; mem_high_end="$(mem_events)" mem_stall_end="$(mem_stall)"
 waited=""
