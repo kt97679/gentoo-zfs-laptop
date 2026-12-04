@@ -5,7 +5,12 @@
 # the others it copies over SSH. Hourly at :03 from /etc/cron.d/backupctl; all three files are
 # deployed by ./deploy (group base).
 #   backupctl --list              the registered directories: each drive's UUID, whether it is
-#                                 mounted and where, the hosts in it with their newest backup
+#                                 mounted and where, the hosts in it with their newest backup and
+#                                 its age - OLD past a day: that host's backups fail, or the drive
+#                                 was away
+#   backupctl --check             one line for world-update's report: how many hosts were backed
+#                                 up within a day, else each OLD host and each directory that
+#                                 cannot be used (exit 1); a drive not plugged in is no problem
 #   backupctl --add DIR           registers DIR, a directory on a drive mounted now (made, root's,
 #                                 if missing - the drive's top is fine): finds the drive and its
 #                                 UUID, puts the marker DIR/.backupctl in it, adds UUID or
@@ -20,7 +25,7 @@
 #                                 a new one's directory made (its first backup); then it is kept up
 #   backupctl --run --log         the same into /var/log/backupctl.log (cron's way), which each run
 #                                 replaces; a run that finds no registered drive leaves it alone
-# --add, --remove and --run need root (they ask sudo themselves); --list does not.
+# --add, --remove and --run need root (they ask sudo themselves); --list and --check do not.
 # Why registered, and by UUID: root runs backup-host into the directory, and backup-host reads each
 # host's .config there as a bash file - so only drives you told this machine about are used. A file
 # system made on another computer can claim any owner; its UUID it would have to copy. The UUID is
@@ -30,8 +35,10 @@
 # onto btrfs, ext4, ext3 or xfs.
 # Other machines are copied over SSH as an account here: the one that ran sudo, else USER of a drive
 # mounted at /run/media/USER/... or /media/USER/... (udisks), with its agent at ~/.ssh/agent when
-# that socket exists (ssh-agent -a ~/.ssh/agent); root needs their host keys in
-# /root/.ssh/known_hosts (BatchMode never asks). A host that fails does not stop the others; a run
+# that socket exists (ssh-agent -a ~/.ssh/agent). ssh runs as root, so it checks root's
+# /root/.ssh/known_hosts, never asking (BatchMode): on a new install that file is empty, and every
+# other machine fails ("Host key verification failed", status 255) while this one's backups go on -
+# give root the keys you trust (README, Phase 5). A host that fails does not stop the others; a run
 # that finds the previous one still going ends at once. Logs: this run's in /var/log/backupctl.log
 # (with --log), each host's own in /var/log/backup-script. Exit status: 0 when every backup succeeded
 # or no registered drive is mounted, 1 when one failed or a registered directory could not be used,
@@ -45,6 +52,7 @@ DEPLOY_STATE="${BACKUPCTL_DEPLOY_STATE:-/var/lib/deploy}"      #  elsewhere)
 BACKUP_HOST="${BACKUPCTL_BACKUP_HOST:-/usr/local/sbin/backup-host}"
 MEDIA="${BACKUPCTL_MEDIA:-/run/media /media}"                  # udisks mounts a drive at MEDIA/USER/LABEL
 MARKER=.backupctl          # backup-host refuses a BACKUP_ROOT without it
+STALE_HOURS=24             # a host whose newest backup is older: OLD (--list, --check)
 FSTYPES="btrfs ext4 ext3 xfs"   # what backup-host writes onto
 # local_setting NAME DEFAULT PATTERN - this machine's NAME from /etc/gentoo-laptop/local.conf
 # (local.conf in the gentoo-laptop checkout, installed by ./deploy; local.conf.example explains
@@ -76,7 +84,7 @@ args=("$@")
 mode=${1:-}; [ $# = 0 ] || shift
 LOGGING=""
 case "$mode" in
-    --list) [ $# = 0 ] || usage ;;
+    --list|--check) [ $# = 0 ] || usage ;;
     --add|--remove) [ $# = 1 ] && [ -n "$1" ] || usage ;;
     --run)
         if [ "${1:-}" = --log ]; then LOGGING=1; shift; fi
@@ -86,7 +94,7 @@ case "$mode" in
     -h|--help) usage ;;
     *) usage ;;
 esac
-if [ "$mode" != --list ] && [ "$(id -u)" != 0 ]; then exec sudo -- "$0" "${args[@]}"; fi
+case "$mode" in --list|--check) ;; *) [ "$(id -u)" = 0 ] || exec sudo -- "$0" "${args[@]}" ;; esac
 
 root_only() {   # root_only PATH - owned by root and writable by root alone
     local m
@@ -154,9 +162,21 @@ entry() {       # entry ENTRY - its UUID and PATH ('.': the drive's top)
     case "$1" in *:*) E_PATH=${1#*:} ;; esac
 }
 
-# --- --list ----------------------------------------------------------------------------------------
+age() {         # age NAME - seconds since the backup NAME (YYYY-MM-DD_HH:MM:SS_LABEL, UTC) was made
+    local t
+    t=$(date -u -d "${1:0:10} ${1:11:8}" +%s 2>/dev/null) || { echo 0; return; }
+    t=$(( $(date +%s) - t )); [ "$t" -ge 0 ] || t=0
+    echo "$t"
+}
+ago() {         # ago SECONDS - minutes, hours or days
+    if [ "$1" -lt 3600 ]; then echo "$(($1 / 60)) min"
+    elif [ "$1" -lt 172800 ]; then echo "$(($1 / 3600)) h"
+    else echo "$(($1 / 86400)) days"; fi
+}
+
+# --- --list and --check ------------------------------------------------------------------------------
 list() {
-    local e h n others newest
+    local e h n others newest a mark old=0
     [ -z "$BAD" ] || echo "$BAD"
     if [ ${#ENTRIES[@]} = 0 ]; then
         [ -n "$BAD" ] || echo "backupctl: no backup directory registered (BACKUP_DRIVES in $LOCAL_CONF) - sudo backupctl --add DIR registers one"
@@ -172,13 +192,38 @@ list() {
         n=0
         while IFS= read -r h; do
             newest=$(backups "$DIR/$h" | tail -n 1)
-            printf '   %-20s %5d backup(s), the newest %s (UTC)\n' "$h" "$(backups "$DIR/$h" | wc -l)" "$newest"
+            a=$(age "$newest") mark=""
+            if [ "$a" -gt $((STALE_HOURS * 3600)) ]; then mark=" - OLD"; old=1; fi
+            printf '   %-20s %5d backup(s), the newest %s (UTC), %s ago%s\n' "$h" "$(backups "$DIR/$h" | wc -l)" "$newest" "$(ago "$a")" "$mark"
             n=$((n + 1))
         done < <(hosts_in "$DIR")
         [ "$n" != 0 ] || echo "   no host has a finished backup here yet - sudo backupctl --run HOST makes the first"
         others=$(for h in "$DIR"/*/; do h=${h%/}; [ -n "$(backups "$h" | head -n 1)" ] || printf '%s ' "${h##*/}"; done)
         [ -z "$others" ] || echo "   not hosts (no finished backup): ${others% }"
     done
+    [ "$old" = 0 ] || echo "OLD: no backup for over $STALE_HOURS h - its backups fail (/var/log/backupctl.log says why) or the drive was away"
+}
+check() {       # --check
+    local e h newest a hosts=0 mounted=0 rc=0
+    if [ -n "$BAD" ]; then echo "${BAD#backupctl: }"; return 1; fi
+    if [ ${#ENTRIES[@]} = 0 ]; then echo "none registered (sudo backupctl --add DIR)"; return 0; fi
+    scan_mounts
+    for e in "${ENTRIES[@]}"; do
+        entry "$e"
+        state "$E_UUID" "$E_PATH" || continue
+        mounted=$((mounted + 1))
+        if [ -n "$WHY" ]; then echo "NOT USED: $DIR - $WHY"; rc=1; continue; fi
+        while IFS= read -r h; do
+            newest=$(backups "$DIR/$h" | tail -n 1); a=$(age "$newest"); hosts=$((hosts + 1))
+            if [ "$a" -gt $((STALE_HOURS * 3600)) ]; then
+                echo "OLD: $h's newest backup is $(ago "$a") old, in $DIR - failing? /var/log/backupctl.log says why (or the drive was away)"
+                rc=1
+            fi
+        done < <(hosts_in "$DIR")
+    done
+    if [ "$mounted" = 0 ]; then echo "no registered drive is plugged in (backupctl --list)"; return 0; fi
+    [ "$rc" != 0 ] || echo "$hosts host(s) backed up within $STALE_HOURS h"
+    return "$rc"
 }
 
 # --- --add and --remove: the checkout's local.conf ---------------------------------------------------
@@ -374,6 +419,7 @@ run() {         # run [HOST...] - --run
 
 case "$mode" in
     --list) list ;;
+    --check) check ;;
     --add) add "$1" ;;
     --remove) remove "$1" ;;
     --run) run "$@" ;;

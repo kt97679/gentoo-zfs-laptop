@@ -206,8 +206,25 @@ version) need pinning again.
     `~/.config/eiskaltdc++` is read (and may be converted) - copy it first. The package carries a
     fix for quitting: as released, File > Quit with a hub connected left the program running
     invisibly (every later start then quit at once), and without one it crashed on the way out.
-25. Bluetooth pairing, display settings, your accounts; `eselect news read`.
-26. Snapshot the finished desktop: `sudo zfs snapshot -r gentoo@clean-desktop`.
+25. **Backups to a USB drive** (if you keep them; see Living with it): with the drive unlocked,
+    register its backup directory - `sudo backupctl --add /run/media/YOU/LABEL/backups`, or the
+    drive's top if your backups are there already - and look at it with `backupctl --list`.
+    Other machines are backed up over SSH as you, with your agent at `~/.ssh/agent` (started in
+    your session as `ssh-agent -a ~/.ssh/agent`, your key added). But ssh runs as root, so it
+    checks root's own `known_hosts`, never asking - and on a new install that is empty: every
+    other machine's backup then fails ("Host key verification failed", status 255) while this
+    laptop's own go on. Give root the host keys you already trust, then test each machine the
+    way the backups connect:
+
+        sudo install -d -m 700 /root/.ssh
+        sudo tee -a /root/.ssh/known_hosts < ~/.ssh/known_hosts > /dev/null
+        sudo env SSH_AUTH_SOCK="$HOME/.ssh/agent" ssh -o BatchMode=yes "$USER@<machine>" true && echo ok
+
+    For a machine missing from your `known_hosts`, the same `ssh` without `-o BatchMode=yes`
+    asks once to accept its key - compare the fingerprint first. A machine with backups on the
+    drive already is picked up at the next hour; a new one: `sudo backupctl --run <machine>`.
+26. Bluetooth pairing, display settings, your accounts; `eselect news read`.
+27. Snapshot the finished desktop: `sudo zfs snapshot -r gentoo@clean-desktop`.
 
 ## Living with it
 
@@ -258,11 +275,12 @@ version) need pinning again.
   makes and marks it, adds the drive's UUID to `BACKUP_DRIVES` in `local.conf` and runs deploy.
   `sudo backupctl --run $(hostname -s)` makes this laptop's first backup there; another machine's
   name instead backs it up over SSH as you, with the agent at `~/.ssh/agent` and its host key in
-  root's `known_hosts`. From then on, every hour at :03 while the drive is plugged in and
+  root's `known_hosts` (Phase 5, step 25: empty on a new install). From then on, every hour at :03 while the drive is plugged in and
   unlocked, each machine with backups in the directory gets another (on btrfs a read-only
   snapshot each, on ext4 or xfs hard-linked copies; older ones thinned out). `backupctl --list`
-  shows the directories, their machines and newest backups; `sudo backupctl --remove DIR` forgets
-  one (its backups stay). Logs: `/var/log/backupctl.log` (the last run that found a drive), each
+  shows the directories, their machines and newest backups, and marks OLD a machine with no
+  backup for over a day - its backups fail, or the drive was away; world-update's report says so
+  too ("backups:"). `sudo backupctl --remove DIR` forgets one (its backups stay). Logs: `/var/log/backupctl.log` (the last run that found a drive), each
   machine's in `/var/log/backup-script`.
 - **Battery** (laptops with charge thresholds, such as ThinkPads): on a dock - any Thunderbolt
   device connected - it charges between 75 and 80 %, which is kinder to a battery that lives

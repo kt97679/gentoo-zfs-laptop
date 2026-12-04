@@ -27,10 +27,12 @@
 #      plugins, a pool key file found in step 7,
 #      any log over 50 MB in /var/log or the homes (a safety net for logs nothing trims; logrotate's
 #      dated copies, NAME-YYYYMMDD[.gz], and atop's daily files are skipped - logrotate and atop
-#      trim them), how big atop's logs grow (a recent day, and all the days atop keeps), and
-#      whether the run's cgroup - the desktop session's, from a terminal there - went over its soft
-#      memory cap (session-memory-limit) while it ran: slowed, never stopped; with how long its
-#      tasks waited on memory meanwhile (memory.pressure "some" total, when the kernel has PSI).
+#      trim them), how big atop's logs grow (a recent day, and all the days atop keeps), whether
+#      every host on the backup drives plugged in now was backed up within a day (backupctl
+#      --check, if deployed), and whether the run's cgroup - the desktop session's, from a
+#      terminal there - went over its soft memory cap (session-memory-limit) while it ran:
+#      slowed, never stopped; with how long its tasks waited on memory meanwhile
+#      (memory.pressure "some" total, when the kernel has PSI).
 # Plugins: executable files in /etc/world-update.d, run in name order with the stage as their one
 # argument: "before-update" (after the sync, before the snapshot and the world emerge - e.g. write
 # an ebuild to a local repository) and "after-update" (after the cleanup). A plugin exits 0 for a
@@ -277,6 +279,12 @@ if [ -d /var/log/atop ]; then
                   if (all > 2048) printf " - more than planned (13 MB a day): see what starts so many processes (atopsar -P, clones/s), or lower ATOP_INTERVAL or ATOP_DAYS in local.conf"
                   print "" }')"
     [ -z "$atop_size" ] || echo "$atop_size"
+fi
+# A host whose backups fail says nothing anywhere else (12-04: four machines for six days - root's
+# known_hosts is empty on a new install); backupctl --check names each one over a day old.
+if [ -x /usr/local/sbin/backupctl ]; then
+    backups="$(trap - ERR; /usr/local/sbin/backupctl --check 2>&1; :)"   # (exit 1 when one is old)
+    echo "backups: ${backups//$'\n'/$'\n'  }"
 fi
 mem_limit="$(cat "$mem_cg/memory.high" 2>/dev/null || true)"; mem_high_end="$(mem_events)" mem_stall_end="$(mem_stall)"
 waited=""
