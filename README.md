@@ -12,6 +12,12 @@ Source: <https://github.com/kt97679/gentoo-zfs-laptop> (MIT license, see `LICENS
 They were written for, and so far tested only on, a ThinkPad P14s Gen 5 (AMD). Other x86-64 UEFI
 laptops should work - CPU level and graphics drivers are detected - but have not been tried.
 
+**Status (December 2026):** in daily use on that laptop since late November 2026. Five clean
+installs so far, the last on 2026-11-04; the installers' changes since then were tested piece by
+piece, not yet by a whole install from scratch. Not tried: other laptops, Intel or NVIDIA
+graphics. The under-16-GB path (a swap partition with zswap) was tested in a virtual machine,
+not on real hardware.
+
 > **The install erases the disk you pick, completely.** Back up first.
 
 ## What is in this folder
@@ -46,9 +52,32 @@ laptops should work - CPU level and graphics drivers are detected - but have not
   4 GB it works but is slow: what is built from source (the desktop, webkit-gtk) takes hours, and a
   browser with many tabs swaps.
 - **Time:** roughly 30-60 minutes for the base system and 1-2 hours for the desktop.
+- **Unity on OpenRC:** the gentoo-unity7 overlay's OpenRC profile is marked experimental by its
+  authors (Unity is mostly run with systemd). It has worked here in daily use, but an update of
+  the overlay can break the desktop: `world-update` snapshots the system first, so ZFSBootMenu can
+  boot the system as it was before (see *Living with it*).
 - **Known issue - ThinkPad T14/P14s Gen 5 AMD:** on early BIOS versions sleep draws about 7 W
   (the embedded controller wakes the chip every second). BIOS 1.05 had it, 1.23 does not: update
   the firmware (see *Living with it*) if the battery empties overnight in sleep.
+
+## What the encryption protects, and what not
+
+- **Protected:** everything on the disk while the laptop is off - the system, the kernels (in the
+  encrypted pool, not on the EFI partition), your home, its snapshots. No key is stored anywhere:
+  the passphrase typed at boot is the only way in. Swap never holds plain data on the disk (in
+  RAM with zram, or a partition encrypted with a new random key at each boot).
+- **Not protected while it runs or sleeps:** the keys are in memory then; sleep is suspend to
+  RAM (there is no hibernation), so a sleeping laptop is as open as its lock screen.
+- **Not protected against tampering:** Secure Boot is off and ZFSBootMenu sits unsigned on the
+  unencrypted EFI partition. Someone with a few minutes alone with the laptop could replace it
+  with one that records your passphrase, and you would not notice ("evil maid"). Signing
+  ZFSBootMenu with your own Secure Boot keys would close that; these scripts do not do it.
+- **Readable without the passphrase:** ZFS native encryption encrypts file contents and file
+  names, but not the pool's structure: dataset and snapshot names (`gentoo/home/NAME` shows your
+  user name; snapshot names show when they were taken), their properties and how much data each
+  holds. LUKS under ZFS would hide those too, at the cost of a second layer.
+- **Backups** are as safe as the drive they go to: use an encrypted one (a LUKS drive that the
+  desktop unlocks, as in *Living with it*).
 
 ## Before you start
 
