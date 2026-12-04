@@ -8,7 +8,7 @@
 #   * the applications listed in unity-apps.list (optional, next to this script)
 #   * this project's desktop files (redock-watch, tribler-tray, ...) via ./deploy
 #
-# Run on the installed system, inside the gentoo-laptop checkout:   sudo bash install-unity.sh
+# Run on the installed system, inside this project's checkout:   sudo bash install-unity.sh
 # Safe to re-run after a failure: finished steps are quick. Repositories are synced at
 # most once per 24 hours. Snapshots of the system and your home are taken first.
 
@@ -22,7 +22,7 @@ STAMPDIR="/var/lib/install-unity"
 
 die()  { echo "ERROR: $*" >&2; exit 1; }
 [ -x "$HERE/deploy" ] && [ -f "$HERE/deploy.list" ] && [ -d "$HERE/files" ] \
-    || die "run this from the gentoo-laptop checkout: deploy, deploy.list and files/ must be next to it"
+    || die "run this from the checkout of this project: deploy, deploy.list and files/ must be next to it"
 step() { printf '\n\033[1;32m>>> %s\033[0m\n' "$*"; }
 
 # Container images: a dataset per user under $POOL/containers (canmount=off; never snapshotted),
@@ -261,7 +261,7 @@ done
 # tab style (files/gtk3-tabs.css, deployed above): GTK 3 reads no system-wide one. The line goes
 # first (CSS wants imports before rules), once; the file and folder are made as USER; a link
 # (dotfiles kept elsewhere) is left alone.
-GTK_TABS_CSS=/usr/local/share/gentoo-laptop/gtk3-tabs.css
+GTK_TABS_CSS=/usr/local/share/gtk3-tabs.css
 gtk_tabs() {
     runuser -u "$1" -- sh -c '
         d="$1/.config/gtk-3.0"; f="$d/gtk.css"; line="@import url(\"file://$2\");"

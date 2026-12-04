@@ -3,7 +3,7 @@
 # booted by ZFSBootMenu that is BUILT LOCALLY from the installed kernel, ZFS and dracut.
 #
 # Run as root from the Gentoo minimal installation CD on the target laptop, inside the
-# gentoo-laptop checkout (deploy, deploy.list and files/ are used, and local.conf - this machine's
+# checkout of this project (deploy, deploy.list and files/ are used, and local.conf - this machine's
 # settings, local.conf.example explains them - when there is one; copy the whole directory):
 #     bash install-gentoo.sh            (shows a menu of disks to choose from)
 #     DISK=/dev/disk/by-id/nvme-XXXX bash install-gentoo.sh   (skip the menu)
@@ -57,8 +57,9 @@ LOG="/root/install-gentoo.log"
 die()  { echo "ERROR: $*" >&2; exit 1; }
 step() { printf '\n\033[1;32m>>> %s\033[0m\n' "$*"; }
 HERE="$(dirname "$(readlink -f "$0")")"   # the checkout: its system files are deployed in the chroot
+CHECKOUT_NAME="$(basename "$HERE")"; CHECKOUT_NAME="${CHECKOUT_NAME%-master}"; CHECKOUT_NAME="${CHECKOUT_NAME%-main}"   # its copy in the home: the same name (without GitHub's -master)
 [ -x "$HERE/deploy" ] && [ -f "$HERE/deploy.list" ] && [ -d "$HERE/files" ] \
-    || die "run this from the gentoo-laptop checkout: deploy, deploy.list and files/ must be next to it"
+    || die "run this from the checkout of this project: deploy, deploy.list and files/ must be next to it"
 check_local_conf() {   # local.conf (this machine's settings), checked by deploy now - not in the
     # chroot an hour into the install - with a dry run into an empty directory
     [ -f "$HERE/local.conf" ] || return 0
@@ -389,7 +390,7 @@ swap_setup() {   # in $TARGET: the swap partition SWAP_PARTUUID, opened at boot 
     if ! grep -q '^swap=crypt-swap$' "$conf"; then
         cat >> "$conf" <<EOF
 
-# gentoo-laptop (install-gentoo.sh): the swap partition, opened with a new random key at each boot
+# install-gentoo.sh: the swap partition, opened with a new random key at each boot
 swap=crypt-swap
 source='PARTUUID=$SWAP_PARTUUID'
 options='--batch-mode -c aes-xts-plain64 -s 512 -d /dev/urandom'
@@ -546,9 +547,9 @@ echo "$LOCALE ${LOCALE##*.}" >> "$TARGET/etc/locale.gen"
 
 ### Chroot ######################################################################
 step "Entering chroot"
-mkdir -p "$TARGET/tmp/gentoo-laptop"   # what deploy needs, for the chroot; removed afterwards
-cp -a "$HERE/deploy" "$HERE/deploy.list" "$HERE/files" "$TARGET/tmp/gentoo-laptop/"
-[ ! -f "$HERE/local.conf" ] || cp "$HERE/local.conf" "$TARGET/tmp/gentoo-laptop/"   # deploy installs it too
+mkdir -p "$TARGET/tmp/install-deploy"   # what deploy needs, for the chroot; removed afterwards
+cp -a "$HERE/deploy" "$HERE/deploy.list" "$HERE/files" "$TARGET/tmp/install-deploy/"
+[ ! -f "$HERE/local.conf" ] || cp "$HERE/local.conf" "$TARGET/tmp/install-deploy/"   # deploy installs it too
 copy_live_ssh   # the live session's SSH key for the user, and its host keys
 mountpoint -q /sys/firmware/efi/efivars || mount -t efivarfs efivarfs /sys/firmware/efi/efivars
 mount --types proc /proc "$TARGET/proc"
@@ -600,7 +601,7 @@ emerge --quiet-build=y --noreplace \
 step "System files of this project (deploy, group base)"
 # After the packages, so sanoid.conf and ZFSBootMenu's config.yaml replace the packages' examples
 # (written earlier, Portage would keep ours and leave the examples as ._cfg files to merge).
-/tmp/gentoo-laptop/deploy --yes --group base
+/tmp/install-deploy/deploy --yes --group base
 
 step "Locale and default editor"
 locale-gen
@@ -724,19 +725,19 @@ fi
 efibootmgr
 CHROOT
 
-rm -rf "$TARGET/tmp/gentoo-laptop"   # the copy of deploy used in the chroot
+rm -rf "$TARGET/tmp/install-deploy"   # the copy of deploy used in the chroot
 if [ -n "$SWAP_PARTUUID" ]; then
     step "Encrypted swap partition"
     swap_setup
 fi
 
 step "This checkout in $USERNAME's home (for install-unity.sh and later ./deploy)"
-if [ -e "$TARGET/home/$USERNAME/gentoo-laptop" ]; then
-    echo "/home/$USERNAME/gentoo-laptop exists - left as it is"
+if [ -e "$TARGET/home/$USERNAME/$CHECKOUT_NAME" ]; then
+    echo "/home/$USERNAME/$CHECKOUT_NAME exists - left as it is"
 else
-    copy_checkout "$HERE" "$TARGET/home/$USERNAME/gentoo-laptop" "/home/$USERNAME/gentoo-laptop"
-    chroot "$TARGET" chown -R "$USERNAME:$USERNAME" "/home/$USERNAME/gentoo-laptop"
-    echo "copied to /home/$USERNAME/gentoo-laptop (owned by $USERNAME)"
+    copy_checkout "$HERE" "$TARGET/home/$USERNAME/$CHECKOUT_NAME" "/home/$USERNAME/$CHECKOUT_NAME"
+    chroot "$TARGET" chown -R "$USERNAME:$USERNAME" "/home/$USERNAME/$CHECKOUT_NAME"
+    echo "copied to /home/$USERNAME/$CHECKOUT_NAME (owned by $USERNAME)"
 fi
 
 step "Setting the password for $USERNAME"
@@ -763,7 +764,7 @@ Next:
      Never run 'zpool upgrade' before ZFSBootMenu has been rebuilt.
   5. Tor runs from boot, a SOCKS proxy at 127.0.0.1:9050 for apps you point at it
      (off: sudo rc-update del tor default)
-  6. For the desktop: cd ~/gentoo-laptop && sudo bash install-unity.sh   (this checkout, copied there)
+  6. For the desktop: cd ~/$CHECKOUT_NAME && sudo bash install-unity.sh   (this checkout, copied there)
      After changing files/ later: sudo ./deploy (from the checkout)
   7. Later, to update the whole system: sudo world-update
 EOF

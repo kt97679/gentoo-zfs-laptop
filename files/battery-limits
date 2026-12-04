@@ -10,14 +10,14 @@
 #   sudo battery-limits normal   back to the rule
 #   battery-limits status        where the laptop is, the limits, the battery
 # The limits are settings of this machine: BATTERY_DOCK_START/END and BATTERY_AWAY_START/END in
-# local.conf of the gentoo-laptop checkout (local.conf.example explains them), then sudo ./deploy
+# local.conf of the checkout (local.conf.example explains them), then sudo ./deploy
 # and sudo battery-limits. Docked between the limits the battery reports "Not charging" and the
 # panel shows no charging sign: expected (it charges again below the lower limit).
-# local_setting NAME DEFAULT PATTERN - this machine's NAME from /etc/gentoo-laptop/local.conf
-# (local.conf in the gentoo-laptop checkout, installed by ./deploy; local.conf.example explains
+# local_setting NAME DEFAULT PATTERN - this machine's NAME from /usr/local/etc/local.conf
+# (local.conf in the checkout, installed by ./deploy; local.conf.example explains
 # every setting) when it is set and the whole value matches PATTERN, an extended regex; otherwise
 # DEFAULT, and a bad value is said on stderr. Every file that reads local.conf has this same copy.
-LOCAL_CONF="${LOCAL_CONF:-/etc/gentoo-laptop/local.conf}"   # (tests point it elsewhere)
+LOCAL_CONF="${LOCAL_CONF:-/usr/local/etc/local.conf}"   # (tests point it elsewhere)
 local_setting() {
     _ls=""
     [ ! -r "$LOCAL_CONF" ] || _ls="$(sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$LOCAL_CONF" | tail -n 1)"

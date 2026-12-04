@@ -166,10 +166,10 @@ version) need pinning again.
 
 ## Phase 4 - the desktop
 
-15. The installer left a copy of this folder in your home: `cd ~/gentoo-laptop`. Edit
-    `unity-apps.list` now if you want different applications: one or more package names
-    (`category/name`, see <https://packages.gentoo.org>) per line, `#` starts a comment;
-    misspelled or unavailable entries are skipped with a warning.
+15. The installer left a copy of this folder in your home, under its own name (without GitHub's
+    `-master`): `cd ~/gentoo-zfs-laptop`. Edit `unity-apps.list` now if you want different
+    applications: one or more package names (`category/name`, see <https://packages.gentoo.org>)
+    per line, `#` starts a comment; misspelled or unavailable entries are skipped with a warning.
 16. Install the desktop (1-2 hours; it is safe to run again if it gets interrupted):
 
         sudo bash install-unity.sh
@@ -196,11 +196,11 @@ version) need pinning again.
 22. **Tribler** (if `podman` is in your app list): the panel indicator -> Start (the first start
     downloads the image: a few minutes) -> Open. To update it: Stop -> Update Tribler image ->
     Start; your settings and downloads stay.
-23. **Brave** (optional): in `~/gentoo-laptop` run `sudo ./deploy --group brave`, then
+23. **Brave** (optional): in `~/gentoo-zfs-laptop` run `sudo ./deploy --group brave`, then
     `sudo world-update`. It asks you to confirm Brave's signing key: compare the fingerprints with
     <https://brave.com/signing-keys/> before you say yes.
 24. **EiskaltDC++** (optional; the Qt 6 fork, as Gentoo has no EiskaltDC++ any more): in
-    `~/gentoo-laptop` run `sudo ./deploy --group eiskaltdcpp`, then `sudo world-update` - it writes
+    `~/gentoo-zfs-laptop` run `sudo ./deploy --group eiskaltdcpp`, then `sudo world-update` - it writes
     the package and builds it. Releases only by default; for previews put
     `EISKALTDCPP_CHANNEL=pre` in `/etc/world-update.d/60-eiskaltdcpp.conf`. Your existing
     `~/.config/eiskaltdc++` is read (and may be converted) - copy it first. The package carries a
@@ -312,22 +312,22 @@ version) need pinning again.
 - **Home folders** are readable by the other users (mode 755, `HOME_MODE` in `/etc/login.defs`),
   so you can share files; `chmod 700 ~` makes yours private. Programs keep their own secrets (SSH
   and GnuPG keys, browser profiles) private either way.
-- **Your own settings** go in `~/gentoo-laptop/local.conf`, which git ignores, so updates never
+- **Your own settings** go in `~/gentoo-zfs-laptop/local.conf`, which git ignores, so updates never
   touch it: `cp local.conf.example local.conf` once, remove the `#` in front of a setting and
   change its value, then `sudo ./deploy`. `local.conf.example` explains every setting - battery
   limits, the size and compression of the compressed swap, zswap, how often atop samples and how
   long it keeps them, the re-dock timings, the desktop's memory cap, the hotspot's name and
   passphrase, your backup drives - and when each takes effect.
-  deploy checks every line before installing it as `/etc/gentoo-laptop/local.conf`: a misspelt
+  deploy checks every line before installing it as `/usr/local/etc/local.conf`: a misspelt
   name or a bad value stops it. Each laptop keeps its own; one in the folder you install from is
   installed with the system.
 - **System files** all come from `files/` (listed in `deploy.list`). Whole configuration files
   (the snapshot schedule, SSH, ZFSBootMenu, the initramfs) are changed there: edit one in
-  `~/gentoo-laptop/files/`, then `sudo ./deploy` in `~/gentoo-laptop`: it shows every difference
+  `~/gentoo-zfs-laptop/files/`, then `sudo ./deploy` in `~/gentoo-zfs-laptop`: it shows every difference
   and asks before installing. `sudo ./deploy --dry-run` only shows.
 - **A newer version of the scripts:** in a git clone of the repository, `git pull`, then
   `sudo ./deploy`. From GitHub's archive (step 4): unpack it next to the old folder, copy your
-  `local.conf` over and carry over any changes of your own to `files/` (`diff -ru ~/gentoo-laptop
+  `local.conf` over and carry over any changes of your own to `files/` (`diff -ru ~/gentoo-zfs-laptop
   <new folder>` shows them), then run `sudo ./deploy` from the new folder and use it from then on.
 - **Firmware** (BIOS, and other devices that support it) updates through fwupd:
   `sudo fwupdmgr refresh && sudo fwupdmgr get-updates`, then `sudo fwupdmgr update` - on the
@@ -352,7 +352,7 @@ GNOME Text Editor (step 21) and to the battery indicator (a plug on external pow
 is not charging); the selected tab in GTK 3 programs such as MATE Terminal drawn orange with bold
 white text, as the Ubuntu themes barely mark it (GTK 3 has no system-wide stylesheet, so the
 installer adds one line to your `~/.config/gtk-3.0/gtk.css`, which imports
-`/usr/local/share/gentoo-laptop/gtk3-tabs.css`; new accounts get it from `/etc/skel`; delete the
+`/usr/local/share/gtk3-tabs.css`; new accounts get it from `/etc/skel`; delete the
 line to go without); sudo through the `wheel` group with root locked; fwupd for firmware
 updates; a few admin tools (nmap, tcpdump, byobu, vim, git, tmux, htop) and btrfs-progs (mkfs.btrfs,
 btrfs scrub) for drives formatted with btrfs. The comments at the top of each

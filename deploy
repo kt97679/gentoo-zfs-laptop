@@ -13,7 +13,7 @@
 # rules reloaded. Destinations must be under /etc or /usr/local; sources must be regular files
 # inside the checkout; a sudoers file must pass visudo.
 # This machine's own settings: local.conf next to deploy.list (git ignores it; local.conf.example
-# explains every setting) is installed as /etc/gentoo-laptop/local.conf with any group, where the
+# explains every setting) is installed as /usr/local/etc/local.conf with any group, where the
 # scripts read it. Every line is checked first: the names, defaults and allowed values come from
 # the scripts' local_setting calls, so an unknown name or a bad value stops deploy - nothing
 # changed. Deleting local.conf removes the installed copy (like a file dropped from deploy.list).
@@ -70,7 +70,7 @@ if [ "${#bad[@]}" -gt 0 ]; then printf 'deploy: %s\n' "${bad[@]}" >&2; die "depl
 
 # --- local.conf: this machine's settings -------------------------------------------------------
 # The settings: every local_setting NAME 'DEFAULT' 'PATTERN' call in the files deploy.list names.
-LOCAL_DEST=/etc/gentoo-laptop/local.conf
+LOCAL_DEST=/usr/local/etc/local.conf
 declare -A setting_pat setting_file
 call_re="^local_setting ([A-Z][A-Z0-9_]*) '([^']*)' '([^']*)'$"
 line_re='^([A-Za-z0-9_]+)=([^[:space:]#"'"'"']*)([[:space:]]+#.*|[[:space:]]*)$'   # NAME=VALUE [# comment]

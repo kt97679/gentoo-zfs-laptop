@@ -27,11 +27,11 @@
 LOGD="${XDG_STATE_HOME:-$HOME/.local/state}/redock-watch"
 LOGF="$LOGD/redock-watch.log"
 LOG_MAX=1048576
-# local_setting NAME DEFAULT PATTERN - this machine's NAME from /etc/gentoo-laptop/local.conf
-# (local.conf in the gentoo-laptop checkout, installed by ./deploy; local.conf.example explains
+# local_setting NAME DEFAULT PATTERN - this machine's NAME from /usr/local/etc/local.conf
+# (local.conf in the checkout, installed by ./deploy; local.conf.example explains
 # every setting) when it is set and the whole value matches PATTERN, an extended regex; otherwise
 # DEFAULT, and a bad value is said on stderr. Every file that reads local.conf has this same copy.
-LOCAL_CONF="${LOCAL_CONF:-/etc/gentoo-laptop/local.conf}"   # (tests point it elsewhere)
+LOCAL_CONF="${LOCAL_CONF:-/usr/local/etc/local.conf}"   # (tests point it elsewhere)
 local_setting() {
     _ls=""
     [ ! -r "$LOCAL_CONF" ] || _ls="$(sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$LOCAL_CONF" | tail -n 1)"

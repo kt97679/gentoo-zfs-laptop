@@ -1,4 +1,4 @@
-/* /usr/local/share/gentoo-laptop/gtk3-tabs.css - the selected tab stands out in GTK 3 programs
+/* /usr/local/share/gtk3-tabs.css - the selected tab stands out in GTK 3 programs
  * (MATE Terminal's tabs, a dialog's): the Ubuntu themes draw it barely different from the
  * others. GTK 3 reads no system-wide stylesheet of its own, so each account's
  * ~/.config/gtk-3.0/gtk.css imports this one - install-unity.sh puts that line first for the

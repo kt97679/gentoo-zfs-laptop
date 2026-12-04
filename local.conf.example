@@ -1,11 +1,11 @@
 # local.conf.example - the settings of one machine, each with its default and what it does.
 #
 # How to use it
-#   cd ~/gentoo-laptop
+#   cd ~/gentoo-zfs-laptop               (your checkout: the copy the installer left in your home)
 #   cp local.conf.example local.conf     once; git ignores local.conf, so updates never touch it
 #   (edit local.conf: remove the "#" in front of a setting and change its value)
 #   sudo ./deploy                        shows the change, asks, and installs it as
-#                                        /etc/gentoo-laptop/local.conf, where the scripts read it
+#                                        /usr/local/etc/local.conf, where the scripts read it
 # Then do what "Takes effect" says in the setting's section. To go back to a default, put the "#"
 # back (or delete the line) and deploy again. Deleting local.conf and deploying removes the
 # installed copy, and every setting is at its default again.

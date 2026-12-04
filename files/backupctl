@@ -54,11 +54,11 @@ MEDIA="${BACKUPCTL_MEDIA:-/run/media /media}"                  # udisks mounts a
 MARKER=.backupctl          # backup-host refuses a BACKUP_ROOT without it
 STALE_HOURS=24             # a host whose newest backup is older: OLD (--list, --check)
 FSTYPES="btrfs ext4 ext3 xfs"   # what backup-host writes onto
-# local_setting NAME DEFAULT PATTERN - this machine's NAME from /etc/gentoo-laptop/local.conf
-# (local.conf in the gentoo-laptop checkout, installed by ./deploy; local.conf.example explains
+# local_setting NAME DEFAULT PATTERN - this machine's NAME from /usr/local/etc/local.conf
+# (local.conf in the checkout, installed by ./deploy; local.conf.example explains
 # every setting) when it is set and the whole value matches PATTERN, an extended regex; otherwise
 # DEFAULT, and a bad value is said on stderr. Every file that reads local.conf has this same copy.
-LOCAL_CONF="${LOCAL_CONF:-/etc/gentoo-laptop/local.conf}"   # (tests point it elsewhere)
+LOCAL_CONF="${LOCAL_CONF:-/usr/local/etc/local.conf}"   # (tests point it elsewhere)
 local_setting() {
     _ls=""
     [ ! -r "$LOCAL_CONF" ] || _ls="$(sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$LOCAL_CONF" | tail -n 1)"
@@ -265,11 +265,11 @@ set_drives() {  # set_drives add ENTRY | remove ENTRY [all] - BACKUP_DRIVES in t
     local dir="" conf ex owner cur new="" e installed as=() list=()
     [ ! -r "$DEPLOY_STATE/checkout" ] || dir=$(cat "$DEPLOY_STATE/checkout")
     if [ -z "$dir" ]; then
-        echo "backupctl: deploy has not recorded its checkout yet - run sudo ./deploy in the gentoo-laptop checkout once, then this again" >&2; return 1
+        echo "backupctl: deploy has not recorded its checkout yet - run sudo ./deploy in your checkout of this project once, then this again" >&2; return 1
     fi
     dir=${dir%/} conf="${dir%/}/local.conf" ex="${dir%/}/local.conf.example"
     if [ ! -f "$dir/deploy" ] || [ ! -f "$ex" ]; then
-        echo "backupctl: $dir (deploy's checkout) is not a gentoo-laptop checkout (no deploy or local.conf.example)" >&2; return 1
+        echo "backupctl: $dir (deploy's checkout) is not a checkout of this project (no deploy or local.conf.example)" >&2; return 1
     fi
     if [ -L "$conf" ]; then echo "backupctl: $conf is a symbolic link - deploy refuses those" >&2; return 1; fi
     owner=$(stat -c %U -- "$dir") || return 1
