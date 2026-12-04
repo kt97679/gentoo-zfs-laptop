@@ -57,6 +57,8 @@ desktop  0644  /usr/local/share/icons/ubuntu-mono-dark/status/24/unity-battery-0
 desktop  0644  /usr/local/share/icons/ubuntu-mono-dark/status/24/unity-battery-060-plugged.svg  files/icons/ubuntu-mono-dark/status/24/unity-battery-060-plugged.svg
 desktop  0644  /usr/local/share/icons/ubuntu-mono-dark/status/24/unity-battery-080-plugged.svg  files/icons/ubuntu-mono-dark/status/24/unity-battery-080-plugged.svg
 desktop  0644  /usr/local/share/icons/ubuntu-mono-dark/status/24/unity-battery-100-plugged.svg  files/icons/ubuntu-mono-dark/status/24/unity-battery-100-plugged.svg
+desktop  0644  /usr/local/share/gentoo-laptop/gtk3-tabs.css                    files/gtk3-tabs.css
+desktop  0644  /etc/skel/.config/gtk-3.0/gtk.css                               files/skel-gtk3.css
 desktop  0755  /usr/local/bin/redock-watch                                      files/redock-watch
 desktop  0644  /etc/xdg/autostart/redock-watch.desktop                          files/redock-watch.desktop
 desktop  0755  /usr/local/sbin/session-memory-limit                             files/session-memory-limit

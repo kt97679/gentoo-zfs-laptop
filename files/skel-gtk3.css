@@ -1,0 +1,4 @@
+@import url("file:///usr/local/share/gentoo-laptop/gtk3-tabs.css");
+/* /etc/skel/.config/gtk-3.0/gtk.css - a new account's own GTK 3 stylesheet: the line above makes
+ * the selected tab stand out (that file says more; delete the line to go without). Your own rules
+ * go below it. Deployed by ./deploy (group desktop). */

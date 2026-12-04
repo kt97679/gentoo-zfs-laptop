@@ -4,6 +4,7 @@
 #   * minimal Unity (core desktop + fonts), LightDM login with Unity's greeter
 #   * PipeWire audio (with Bluetooth), BlueZ, Xorg on amdgpu
 #   * redock-watch: puts windows back where they were after re-docking
+#   * the selected tab made to stand out in GTK 3 programs (MATE Terminal): your gtk.css imports it
 #   * the applications listed in unity-apps.list (optional, next to this script)
 #   * this project's desktop files (redock-watch, tribler-tray, ...) via ./deploy
 #
@@ -255,6 +256,24 @@ step "Groups for $USERNAME"
 for g in plugdev kvm lpadmin; do
     if getent group "$g" >/dev/null; then gpasswd -a "$USERNAME" "$g"; else echo "no $g group - skipped"; fi
 done
+
+# gtk_tabs USER HOME - USER's GTK 3 stylesheet (~/.config/gtk-3.0/gtk.css) imports the project's
+# tab style (files/gtk3-tabs.css, deployed above): GTK 3 reads no system-wide one. The line goes
+# first (CSS wants imports before rules), once; the file and folder are made as USER; a link
+# (dotfiles kept elsewhere) is left alone.
+GTK_TABS_CSS=/usr/local/share/gentoo-laptop/gtk3-tabs.css
+gtk_tabs() {
+    runuser -u "$1" -- sh -c '
+        d="$1/.config/gtk-3.0"; f="$d/gtk.css"; line="@import url(\"file://$2\");"
+        if [ -L "$f" ]; then echo "$f is a link - add this line at its top yourself: $line"; exit 0; fi
+        if [ -f "$f" ] && grep -qxF "$line" "$f"; then echo "$f: imports $2 already"; exit 0; fi
+        mkdir -p "$d" && { printf "%s\n" "$line"; [ ! -f "$f" ] || cat "$f"; } > "$f.new" && mv -f "$f.new" "$f" \
+            && echo "$f: imports $2 (the selected tab stands out; delete the line to go without)"
+    ' gtk_tabs "$2" "$GTK_TABS_CSS"
+}
+
+step "GTK 3: the selected tab stands out, for $USERNAME"
+gtk_tabs "$USERNAME" "$HOME_DIR" || echo "could not change $HOME_DIR/.config/gtk-3.0/gtk.css - skipped"
 
 step "Podman (rootless) and the Tribler indicator - only if Podman is in the app list"
 if command -v podman >/dev/null; then

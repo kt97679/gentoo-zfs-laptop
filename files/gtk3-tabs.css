@@ -1,0 +1,21 @@
+/* /usr/local/share/gentoo-laptop/gtk3-tabs.css - the selected tab stands out in GTK 3 programs
+ * (MATE Terminal's tabs, a dialog's): the Ubuntu themes draw it barely different from the
+ * others. GTK 3 reads no system-wide stylesheet of its own, so each account's
+ * ~/.config/gtk-3.0/gtk.css imports this one - install-unity.sh puts that line first for the
+ * desktop user, /etc/skel/.config/gtk-3.0/gtk.css has it for accounts made later; deleting the
+ * line turns it off for that account. A program reads it when it starts (MATE Terminal: all its
+ * windows are one program - close them all). GTK 4 programs are not affected. Deployed by
+ * ./deploy (group desktop). */
+
+notebook > header > tabs > tab:checked {
+    background-image: none;          /* the themes' gradient would cover the colour */
+    background-color: #E95420;       /* Ubuntu orange */
+    box-shadow: none;
+}
+notebook > header > tabs > tab:checked label {
+    color: #FFFFFF;
+    font-weight: bold;
+}
+notebook > header > tabs > tab:not(:checked) label {
+    opacity: 0.7;
+}
