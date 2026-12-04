@@ -342,8 +342,8 @@ version) need pinning again.
 
 So that nothing surprises you: Unity's dash is kept for starting applications - no files, music,
 photos or video lens and no extra scopes, so Zeitgeist runs without its full-text index (about
-130 MiB less; `unity-lens-meta` and `zeitgeist` in `/etc/portage/package.use/unity` bring them
-back); compressed swap in RAM (zram) and no swap partition - under 16 GB
+130 MiB less; `unity-lens-meta`, `unity-settings` and `zeitgeist` in
+`/etc/portage/package.use/unity` bring them back); compressed swap in RAM (zram) and no swap partition - under 16 GB
 of RAM instead an encrypted swap partition with zswap (its key is new at each boot, so there is no
 hibernation); the ZFS read cache capped (`ARC_MAX_GIB`); a soft memory cap on each desktop
 session, 5/8 of RAM (systemd's `MemoryHigh` without systemd; `SESSION_MEMORY_HIGH` in `local.conf`

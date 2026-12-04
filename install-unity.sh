@@ -110,8 +110,9 @@ unity-indicators/indicator-datetime -eds
 # The dash for starting applications: its Home scope and the Applications lens only - no files,
 # music, photos or video lens, no extra scopes - and so Zeitgeist without its full-text index
 # (zeitgeist-fts, ~130 MiB resident; the files lens is all that needs it). Zeitgeist itself stays:
-# the dash's recently used applications.
+# the dash's recently used applications. unity-settings (the dash's list of lenses) must agree.
 unity-lens/unity-lens-meta -files -music -photos -video -plugins
+unity-base/unity-settings -files -music -photos -video
 gnome-extra/zeitgeist -fts
 # Zoom talks to PipeWire through the PulseAudio API (only used if Zoom is in the app list)
 net-im/zoom pulseaudio
