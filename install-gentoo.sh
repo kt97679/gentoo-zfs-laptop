@@ -649,6 +649,7 @@ add sysklogd default
 add chronyd default
 add boltd default          # Thunderbolt/USB4 device authorization (docks)
 add atop default           # every process once a minute, 28 days (files/atop.default)
+add tor default            # a SOCKS proxy for this machine only, 127.0.0.1:9050 (Gentoo's torrc: no relay)
 [ -z "$SWAP_PARTUUID" ] || add dmcrypt boot   # the swap partition, opened with a random key
 
 step "Creating user $USERNAME"
@@ -760,7 +761,8 @@ Next:
   3. Log in as $USERNAME (root is locked; use sudo). Connect Wi-Fi with: sudo nmtui
   4. After any ZFS (or kernel) update, run: sudo update-zbm
      Never run 'zpool upgrade' before ZFSBootMenu has been rebuilt.
-  5. Tor is installed but not started; enable it with: sudo rc-update add tor default
+  5. Tor runs from boot, a SOCKS proxy at 127.0.0.1:9050 for apps you point at it
+     (off: sudo rc-update del tor default)
   6. For the desktop: cd ~/gentoo-laptop && sudo bash install-unity.sh   (this checkout, copied there)
      After changing files/ later: sudo ./deploy (from the checkout)
   7. Later, to update the whole system: sudo world-update

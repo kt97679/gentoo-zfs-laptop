@@ -332,7 +332,11 @@ version) need pinning again.
 - **Firmware** (BIOS, and other devices that support it) updates through fwupd:
   `sudo fwupdmgr refresh && sudo fwupdmgr get-updates`, then `sudo fwupdmgr update` - on the
   charger; the reboot applies it. fwupd's daemon starts by itself when needed.
-- **Tor** is installed but not started: `sudo rc-update add tor default` to have it.
+- **Tor** runs from boot as a SOCKS proxy for this machine only, `127.0.0.1:9050` (client only:
+  no relay). Apps use it when pointed at it - Telegram's proxy setting, `torsocks` for
+  command-line tools; for browsing, Tor Browser rather than a browser routed through it. Check:
+  `curl --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip` (`"IsTor":true`).
+  Not wanted: `sudo rc-update del tor default; sudo rc-service tor stop`.
 
 ## What else it sets up
 
