@@ -114,6 +114,8 @@ unity-indicators/indicator-datetime -eds
 unity-lens/unity-lens-meta -files -music -photos -video -plugins
 unity-base/unity-settings -files -music -photos -video
 gnome-extra/zeitgeist -fts
+# No HUD (tapping Alt to search an application's menus; ~21 MiB): not used here
+unity-base/unity -hud
 # Zoom talks to PipeWire through the PulseAudio API (only used if Zoom is in the app list)
 net-im/zoom pulseaudio
 # CUPS finds network printers through Avahi (DNS-SD); only used if printing is in the app list
