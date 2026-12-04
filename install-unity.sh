@@ -1,7 +1,8 @@
 #!/bin/bash
 # install-unity.sh - Unity7 desktop for the Gentoo system made by install-gentoo.sh:
 #   * gentoo-unity7 overlay with its (experimental) OpenRC profile
-#   * minimal Unity (core desktop + fonts), LightDM login with Unity's greeter
+#   * minimal Unity (core desktop + fonts), LightDM login with Unity's greeter; the dash for
+#     starting applications (no file, music, photo or video lenses, no HUD)
 #   * PipeWire audio (with Bluetooth), BlueZ, Xorg on amdgpu
 #   * redock-watch: puts windows back where they were after re-docking
 #   * the selected tab made to stand out in GTK 3 programs (MATE Terminal): your gtk.css imports it

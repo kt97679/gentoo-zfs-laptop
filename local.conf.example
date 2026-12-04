@@ -77,7 +77,8 @@
 # which program it was:  atop -r /var/log/atop/atop_YYYYMMDD -b HH:MM
 # Takes effect: with the next day's file (at midnight), or now with:  sudo rc-service atop restart
 # Seconds between two samples (1 or more). Shorter catches briefer episodes and takes more disk:
-# every 60 s is about 13 MiB a day at 450 processes.
+# every 60 s is about 13 MiB a day at 450 processes; programs that start and end all the time add
+# a record each (byobu's 1 s status refresh made it 300 MB). world-update reports the size.
 #ATOP_INTERVAL=60
 # Days of history kept (1 or more): one file a day in /var/log/atop; older ones are deleted at
 # midnight.
@@ -136,7 +137,8 @@
 # Takes effect: at the next run (hourly at :03), or now with:  sudo backupctl --run
 # "sudo backupctl --add DIR" (the drive unlocked; DIR its top or a directory on it, made if
 # missing) marks DIR and adds it to this line here in local.conf, then runs deploy; "sudo backupctl
-# --remove DIR" takes it out. "backupctl --list" shows each one, whether it is mounted, its hosts.
+# --remove DIR" takes it out. "backupctl --list" shows each one, whether it is mounted, its hosts
+# and their newest backup (OLD past a day: failing - root's known_hosts? - or the drive away).
 # The backup directories, separated by commas: each the drive's UUID - the LUKS container's on an
 # encrypted drive (the part after luks- in its /dev/mapper name), else the file system's - and,
 # for a directory below the drive's top, a colon and its path inside the drive (UUID:backups).

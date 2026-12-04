@@ -231,14 +231,19 @@ version) need pinning again.
 - **Updates:** `sudo world-update`. It syncs the package tree, snapshots the system (not the
   homes: rolling back an update from ZFSBootMenu leaves your files alone), updates everything,
   rebuilds ZFSBootMenu when the kernel or ZFS changed, removes old kernels and unneeded packages,
-  and reports security advisories, any log over 50 MB in `/var/log` or the homes, and whether the
-  session's memory cap slowed it (see "What else it sets up"). The package
-  tree also syncs once a day by itself. Its log, `/var/log/world-update.log`, starts afresh each
-  month (or past 20 MB), the six before kept compressed; Portage's logs rotate too.
+  and reports: security advisories; any log over 50 MB in `/var/log` or the homes that nothing
+  trims; how big atop's history grows; whether every machine on a backup drive plugged in now was
+  backed up within a day ("backups:"); and whether the session's memory cap slowed it (see "What
+  else it sets up"). The package tree also syncs once a day by itself. Its log,
+  `/var/log/world-update.log`, starts afresh each month (or past 20 MB), the six before kept
+  compressed; Portage's logs rotate too.
   After each daily sync and each `world-update`, the number of updates waiting is counted again
   (`sudo updates-count` counts now). byobu can show it as Ubuntu's byobu does - `12!`, or `12!!`
   when one fixes a security advisory affecting this system: run `byobu-updates --setup` once, as
-  yourself.
+  yourself. byobu redraws its status line every second, starting about 140 short programs a
+  second with a few terminals open; every 10 seconds is plenty:
+  `echo 'set -g status-interval 10' >> ~/.byobu/.tmux.conf` (`~/.config/byobu/` if that is where
+  yours is).
 - **Never run `zpool upgrade`** until ZFSBootMenu has been rebuilt for the new ZFS
   (`sudo update-zbm`; `world-update` does it for you): an older ZFSBootMenu cannot open an
   upgraded pool, and the laptop would not boot.
@@ -252,9 +257,13 @@ version) need pinning again.
 - **When something eats memory or CPU** (a browser tab, say): atop records every process once a
   minute and keeps 28 days in `/var/log/atop`. Replay a moment afterwards with
   `atop -r /var/log/atop/atop_20261118 -b 14:20`, then `m` for memory, `c` for command lines, `t`
-  and `T` to step. While it happens: Brave's own task manager (Shift+Esc) names the tab; if the
-  desktop no longer responds, Ctrl+Alt+F2 gives a text console outside the desktop's memory cap -
-  log in, run `htop`, kill only the top process.
+  and `T` to step. Its history takes some 15-50 MB a day (world-update's report says how much);
+  far more means something starts programs all the time: `atopsar -r FILE -P` shows how many a
+  second, and this which ones:
+  `atop -r FILE -b HH:MM -e HH:MM -P PRG | awk '$9 == "E" {print $8}' | sort | uniq -c | sort -rn | head`.
+  While it happens: Brave's own task manager (Shift+Esc) names the tab; if the desktop no longer
+  responds, Ctrl+Alt+F2 gives a text console outside the desktop's memory cap - log in, run
+  `htop`, kill only the top process.
 - **SSH** takes keys only (`/etc/ssh/sshd_config.d/10-keys-only.conf`); passwords are refused over
   the network. Another computer's key goes into `~/.ssh/authorized_keys` from a session that
   already works, or at the laptop itself.
@@ -275,12 +284,13 @@ version) need pinning again.
   makes and marks it, adds the drive's UUID to `BACKUP_DRIVES` in `local.conf` and runs deploy.
   `sudo backupctl --run $(hostname -s)` makes this laptop's first backup there; another machine's
   name instead backs it up over SSH as you, with the agent at `~/.ssh/agent` and its host key in
-  root's `known_hosts` (Phase 5, step 25: empty on a new install). From then on, every hour at :03 while the drive is plugged in and
-  unlocked, each machine with backups in the directory gets another (on btrfs a read-only
-  snapshot each, on ext4 or xfs hard-linked copies; older ones thinned out). `backupctl --list`
-  shows the directories, their machines and newest backups, and marks OLD a machine with no
-  backup for over a day - its backups fail, or the drive was away; world-update's report says so
-  too ("backups:"). `sudo backupctl --remove DIR` forgets one (its backups stay). Logs: `/var/log/backupctl.log` (the last run that found a drive), each
+  root's `known_hosts` (Phase 5, step 25: empty on a new install). From then on, every hour at
+  :03 while the drive is plugged in and unlocked, each machine with backups in the directory gets
+  another (on btrfs a read-only snapshot each, on ext4 or xfs hard-linked copies; older ones
+  thinned out). `backupctl --list` shows the directories, their machines and newest backups, and
+  marks OLD a machine with no backup for over a day - its backups fail, or the drive was away;
+  world-update's report says so too ("backups:"). `sudo backupctl --remove DIR` forgets one (its
+  backups stay). Logs: `/var/log/backupctl.log` (the last run that found a drive), each
   machine's in `/var/log/backup-script`.
 - **Battery** (laptops with charge thresholds, such as ThinkPads): on a dock - any Thunderbolt
   device connected - it charges between 75 and 80 %, which is kinder to a battery that lives
@@ -323,8 +333,8 @@ version) need pinning again.
   installed with the system.
 - **System files** all come from `files/` (listed in `deploy.list`). Whole configuration files
   (the snapshot schedule, SSH, ZFSBootMenu, the initramfs) are changed there: edit one in
-  `~/gentoo-zfs-laptop/files/`, then `sudo ./deploy` in `~/gentoo-zfs-laptop`: it shows every difference
-  and asks before installing. `sudo ./deploy --dry-run` only shows.
+  `~/gentoo-zfs-laptop/files/`, then `sudo ./deploy` in `~/gentoo-zfs-laptop`: it shows every
+  difference and asks before installing. `sudo ./deploy --dry-run` only shows.
 - **A newer version of the scripts:** in a git clone of the repository, `git pull`, then
   `sudo ./deploy`. From GitHub's archive (step 4): unpack it next to the old folder, copy your
   `local.conf` over and carry over any changes of your own to `files/` (`diff -ru ~/gentoo-zfs-laptop
@@ -341,22 +351,22 @@ version) need pinning again.
 ## What else it sets up
 
 So that nothing surprises you: Unity's dash is kept for starting applications - no files, music,
-photos or video lens and no extra scopes, so Zeitgeist runs without its full-text index (about
-130 MiB less), and no HUD (tapping Alt to search an application's menus); `unity-lens-meta`,
-`unity-settings`, `zeitgeist` and `unity` in `/etc/portage/package.use/unity` bring them back; compressed swap in RAM (zram) and no swap partition - under 16 GB
-of RAM instead an encrypted swap partition with zswap (its key is new at each boot, so there is no
-hibernation); the ZFS read cache capped (`ARC_MAX_GIB`); a soft memory cap on each desktop
-session, 5/8 of RAM (systemd's `MemoryHigh` without systemd; `SESSION_MEMORY_HIGH` in `local.conf`
-changes it); network settings so that a dock's Ethernet and the Wi-Fi can be on
-the same network at once without NetworkManager dropping both addresses; a small helper that puts
+photos or video lens and no extra scopes (and so neither Shotwell nor `locate`, which they pull in),
+Zeitgeist without its full-text index (about 130 MiB less), and no HUD (tapping Alt to search an
+application's menus); `unity-lens-meta`, `unity-settings`, `zeitgeist` and `unity` in
+`/etc/portage/package.use/unity` bring them back; compressed swap in RAM (zram) and no swap
+partition - under 16 GB of RAM instead an encrypted swap partition with zswap (its key is new at
+each boot, so there is no hibernation); the ZFS read cache capped (`ARC_MAX_GIB`); a soft memory cap
+on each desktop session, 5/8 of RAM (systemd's `MemoryHigh` without systemd; `SESSION_MEMORY_HIGH`
+in `local.conf` changes it); network settings so that a dock's Ethernet and the Wi-Fi can be on the
+same network at once without NetworkManager dropping both addresses; a small helper that puts
 windows back where they were when you re-dock; container images (with Podman) in
-/var/lib/containers/<user>, outside your home, so backups of /home skip them; local patches to
-GNOME Text Editor (step 21) and to the battery indicator (a plug on external power when the battery
-is not charging); the selected tab in GTK 3 programs such as MATE Terminal drawn orange with bold
-white text, as the Ubuntu themes barely mark it (GTK 3 has no system-wide stylesheet, so the
-installer adds one line to your `~/.config/gtk-3.0/gtk.css`, which imports
-`/usr/local/share/gtk3-tabs.css`; new accounts get it from `/etc/skel`; delete the
-line to go without); sudo through the `wheel` group with root locked; fwupd for firmware
-updates; a few admin tools (nmap, tcpdump, byobu, vim, git, tmux, htop) and btrfs-progs (mkfs.btrfs,
-btrfs scrub) for drives formatted with btrfs. The comments at the top of each
-script and of each file in `files/` explain the details.
+/var/lib/containers/<user>, outside your home, so backups of /home skip them; local patches to GNOME
+Text Editor (step 21) and to the battery indicator (a plug on external power when the battery is not
+charging); the selected tab in GTK 3 programs such as MATE Terminal drawn orange with bold white
+text, as the Ubuntu themes barely mark it (GTK 3 has no system-wide stylesheet, so the installer
+adds one line to your `~/.config/gtk-3.0/gtk.css`, which imports `/usr/local/share/gtk3-tabs.css`;
+new accounts get it from `/etc/skel`; delete the line to go without); sudo through the `wheel` group
+with root locked; fwupd for firmware updates; a few admin tools (nmap, tcpdump, byobu, vim, git,
+tmux, htop) and btrfs-progs (mkfs.btrfs, btrfs scrub) for drives formatted with btrfs. The comments
+at the top of each script and of each file in `files/` explain the details.
