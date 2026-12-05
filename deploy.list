@@ -13,7 +13,7 @@ base     0755  /etc/zfsbootmenu/hooks/boot-sel.d/90-key-injection               
 base     0755  /etc/local.d/zram.start                                          files/zram.start
 base     0755  /etc/local.d/zram.stop                                           files/zram.stop
 base     0755  /etc/local.d/zswap.start                                         files/zswap.start
-base     0755  /etc/local.d/battery.start                                       files/battery.start
+base     0755  /etc/local.d/battery-limits.start                                files/battery-limits.start
 base     0755  /usr/local/sbin/battery-limits                                   files/battery-limits
 base     0755  /etc/shadow-maint/useradd-post.d/50-zfs-home                     files/zfs-home
 base     0755  /etc/shadow-maint/userdel-pre.d/50-zfs-home                      files/zfs-home
@@ -26,6 +26,7 @@ base     0755  /usr/local/bin/byobu-updates                                     
 base     0644  /etc/sysctl.d/50-arp-one-subnet.conf                             files/50-arp-one-subnet.conf
 base     0755  /usr/local/sbin/wifi-hotspot                                     files/wifi-hotspot
 base     0644  /etc/NetworkManager/conf.d/50-hotspot-unmanaged.conf             files/nm-hotspot-unmanaged.conf
+base     0644  /etc/conf.d/hostapd                                              files/hostapd-conf.d
 base     0644  /etc/ssh/sshd_config.d/10-keys-only.conf                         files/sshd-keys-only.conf
 base     0644  /etc/default/atop                                                files/atop.default
 base     0644  /etc/cron.d/atop                                                 files/atop.cron

@@ -3,8 +3,8 @@
 # device connected) the battery stays between 75 and 80 %: it lives plugged in and warm, the case
 # where a limit helps. Anywhere else it charges to 100 %: you are on the move, and a few cycles at
 # full charge cost little.
-#   sudo battery-limits          apply the rule (run at boot by /etc/local.d/battery.start and by
-#                                udev when the dock comes or goes)
+#   sudo battery-limits          apply the rule (run at boot by /etc/local.d/battery-limits.start,
+#                                and by udev when the dock comes or goes)
 #   sudo battery-limits full     charge to 100 % now, on the dock too, until you undock or reboot -
 #                                before a trip (80 to 100 % takes about an hour)
 #   sudo battery-limits normal   back to the rule
