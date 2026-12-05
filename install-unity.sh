@@ -300,7 +300,7 @@ if command -v podman >/dev/null; then
     # the indicator: Python GObject bindings + the tray script, started in Unity sessions
     emerge --quiet-build=y --noreplace dev-python/pygobject
     "$HERE/deploy" --yes --group tribler   # tribler-tray, its autostart entry, storage.conf
-    echo "Tribler: use the panel indicator (first Start downloads the official image)"
+    echo "Tribler: use the panel indicator (first Start builds the image from Tribler's latest release)"
 else
     echo "Podman not installed - skipped"
 fi

@@ -9,9 +9,14 @@ This small indicator runs on the host and controls it:
     status line, Open Tribler (web interface), Start, Stop, Update image, Quit indicator
 Stop asks Tribler to shut down through its web API (a signal cannot: see request_shutdown) and
 kills it only if it has not exited within a minute.
-The first Start downloads Tribler's official image and creates the container. Updates happen
-only from "Update Tribler image" (Tribler stopped): it downloads the newest image, recreates the
-container from it and removes the old image; your data and the key stay.
+The image is built here, from the Linux package (.deb) of Tribler's latest release on GitHub,
+the way Tribler builds its own (build/docker/build.Dockerfile: Ubuntu plus that package). Since
+12-05; before, Tribler's official image (ghcr.io), which lagged releases by months - it is
+published only when a release is edited. The first Start builds it (a few minutes); "Update
+Tribler image" (Tribler stopped) asks GitHub for the latest release and, if it is newer than the
+image, downloads the package, checks it against GitHub's size and SHA-256, builds the image,
+recreates the container from it and removes the old image (and the official one); your data and
+the key stay. The output of each podman step goes to ~/.cache/tribler-tray/podman.log.
 ~/Downloads/Tribler is mounted at its own path inside the container, so the folders Tribler
 shows are the real ones. It is also mounted at /home/ubuntu/Downloads, its name in the container
 until 12-05, for downloads added then; a Start recreates a container that lacks the new mount.
@@ -26,12 +31,16 @@ Files:  ~/.Tribler                         Tribler's own data (kept across updat
         ~/Downloads/Tribler                downloads
         ~/.config/tribler-podman/api-key   secret for the web interface (created once)
         ~/.cache/tribler-tray/icons        the two panel icons, written at start
+        ~/.cache/tribler-tray/build        the package and Containerfile of the last build
+        ~/.cache/tribler-tray/podman.log   the output of the last podman step
 Status changes come from `podman events`, so the icon updates without polling. The icons are
 our own (a download arrow: solid = running, outline = stopped), not the theme's network icons,
 which looked like the network indicator.
 """
+import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import threading
@@ -50,7 +59,11 @@ except (ValueError, ImportError):
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
 NAME = "tribler"
-IMAGE = "ghcr.io/tribler/tribler:latest"
+IMAGE = "localhost/tribler:latest"              # built here: build_image
+OLD_IMAGE = "ghcr.io/tribler/tribler:latest"   # Tribler's own image, used until 12-05
+BASE_IMAGE = "docker.io/library/ubuntu:24.04"  # Tribler's: ubuntu:latest; the LTS its package is built on
+VERSION_LABEL = "org.tribler.version"
+RELEASE_API = "https://api.github.com/repos/Tribler/tribler/releases/latest"
 PORT = 8085
 HOME = os.path.expanduser("~")
 CONF_DIR = os.path.join(HOME, ".config", "tribler-podman")
@@ -81,10 +94,14 @@ ICONS = {   # light glyphs for Unity's dark panel, 22 px
 }
 
 
+def cache_dir(*parts):
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache")
+    return os.path.join(cache, "tribler-tray", *parts)
+
+
 def icon_dir():
     """Write the panel icons where the indicator can find them; return that folder."""
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache")
-    folder = os.path.join(cache, "tribler-tray", "icons")
+    folder = cache_dir("icons")
     os.makedirs(folder, exist_ok=True)
     for name, svg in ICONS.items():
         path = os.path.join(folder, name + ".svg")
@@ -191,7 +208,84 @@ def check_folders(wait=120):
     return "; ".join(notes) or None
 
 
-def create_args():
+class ReleaseError(Exception):
+    """A step of getting Tribler's latest release failed; the message is for the status line."""
+
+
+def latest_release():
+    """(version, URL, size, SHA-256 or None) of the Linux package of Tribler's latest release."""
+    req = urllib.request.Request(RELEASE_API, headers={"Accept": "application/vnd.github+json",
+                                                       "User-Agent": "tribler-tray"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            rel = json.load(r)
+        tag = str(rel.get("tag_name") or "")
+        assets = rel.get("assets") or []
+    except (OSError, ValueError, AttributeError) as e:
+        raise ReleaseError("could not ask GitHub for Tribler's latest release - check the network") from e
+    version = tag.removeprefix("v")
+    if not re.fullmatch(r"[0-9][0-9A-Za-z.+~-]*", version):   # it names files and the image label
+        raise ReleaseError(f"Tribler's latest release has an unexpected name: {tag!r}")
+    for a in assets:
+        if isinstance(a, dict) and a.get("name") == f"tribler_{version}_x64.deb":
+            digest = str(a.get("digest") or "")    # "sha256:HEX" (GitHub, since 2025)
+            return (version, a.get("browser_download_url"), a.get("size"),
+                    digest[len("sha256:"):] if digest.startswith("sha256:") else None)
+    raise ReleaseError(f"Tribler's release {tag} has no Linux package (tribler_{version}_x64.deb)")
+
+
+def prepare_build(version, url, size, sha256):
+    """Download the package into the build folder, check it, write the Containerfile."""
+    folder = cache_dir("build")
+    os.makedirs(folder, exist_ok=True)
+    deb, part = os.path.join(folder, "tribler.deb"), os.path.join(folder, "tribler.deb.part")
+    h, n = hashlib.sha256(), 0
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "tribler-tray"})
+        with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:
+            while chunk := r.read(1 << 20):
+                h.update(chunk)
+                n += len(chunk)
+                f.write(chunk)
+    except (OSError, ValueError) as e:
+        raise ReleaseError(f"the download of Tribler {version} failed - check the network") from e
+    if (size is not None and n != size) or (sha256 is not None and h.hexdigest() != sha256):
+        os.unlink(part)
+        raise ReleaseError(f"the download of Tribler {version} does not match GitHub's checksum - not used")
+    os.replace(part, deb)
+    with open(os.path.join(folder, "Containerfile"), "w") as f:
+        f.write(f"""# written by tribler-tray: Tribler {version} as Tribler builds its image (Ubuntu + its package)
+FROM {BASE_IMAGE}
+COPY tribler.deb /tmp/tribler.deb
+RUN apt-get update \\
+ && apt-get install -y ca-certificates /tmp/tribler.deb \\
+ && rm -rf /var/lib/apt/lists/* /tmp/tribler.deb
+USER ubuntu
+LABEL {VERSION_LABEL}="{version}"
+ENTRYPOINT ["/usr/share/tribler/tribler"]
+""")
+
+
+def build_args():
+    folder = cache_dir("build")
+    # --pull=newer: the Ubuntu base too, when it has been updated
+    return ["build", "--pull=newer", "--tag", IMAGE, "--file", os.path.join(folder, "Containerfile"), folder]
+
+
+def image_version():
+    """The Tribler version IMAGE was built from, or None."""
+    r = podman("image", "inspect", "--format", f'{{{{index .Labels "{VERSION_LABEL}"}}}}', IMAGE)
+    v = r.stdout.strip()
+    return v if r.returncode == 0 and v and v != "<no value>" else None
+
+
+def container_image():
+    """The image the container was created from, or None."""
+    r = podman("inspect", "--format", "{{.ImageName}}", NAME)
+    return (r.stdout.strip() or None) if r.returncode == 0 else None
+
+
+def create_args(image=IMAGE):
     # keep-id maps you to the image's user (uid 1000), so files in the mounted
     # folders belong to you; -s = headless (no GUI or tray inside the container)
     return ["create", "--name", NAME, "--net=host", "--userns=keep-id:uid=1000,gid=1000",
@@ -201,7 +295,7 @@ def create_args():
             "-v", f"{DOWNLOAD_DIR}:{DOWNLOAD_DIR}",
             *(a for alias in DOWNLOAD_ALIASES for a in ("-v", f"{DOWNLOAD_DIR}:{alias}")),
             "--log-opt", "max-size=10mb",          # Tribler's console log must not grow for ever
-            IMAGE, "-s"]
+            image, "-s"]
 
 
 class Tray:
@@ -263,13 +357,14 @@ class Tray:
                     then()
                 return
             what = " ".join(remaining[0][:2]) if remaining[0][0] == "image" else remaining[0][0]
-            # Gio.Subprocess, not GLib.spawn_async: PyGObject 3.5x's spawn_async adds
-            # CHILD_INHERITS_STDOUT to STDOUT_TO_DEV_NULL, GLib refuses the pair and the wrapper
-            # raises AssertionError - no podman ran and the menu stayed greyed out
+            # Gio, not GLib.spawn_async: PyGObject 3.5x's spawn_async adds CHILD_INHERITS_STDOUT
+            # to STDOUT_TO_DEV_NULL, GLib refuses the pair and the wrapper raises AssertionError -
+            # no podman ran and the menu stayed greyed out. Output: the log, one step at a time.
             try:
-                proc = Gio.Subprocess.new(["podman", *remaining[0]],
-                                          Gio.SubprocessFlags.STDOUT_SILENCE
-                                          | Gio.SubprocessFlags.STDERR_SILENCE)
+                os.makedirs(cache_dir(), exist_ok=True)
+                launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDERR_MERGE)
+                launcher.set_stdout_file_path(cache_dir("podman.log"))
+                proc = launcher.spawnv(["podman", *remaining[0]])
             except Exception as e:            # any failure here must not leave the menu greyed out
                 self.busy = False
                 self.refresh(f"could not run podman ({type(e).__name__})")
@@ -282,8 +377,7 @@ class Tray:
                     ok = False
                 if not ok:
                     self.busy = False
-                    self.refresh("image download failed - check the network" if what == "pull"
-                                 else f"'podman {what}' failed - see: podman logs {NAME}")
+                    self.refresh(f"'podman {what}' failed - see ~/.cache/tribler-tray/podman.log")
                     return
                 step(remaining[1:])
             proc.wait_check_async(None, done)
@@ -294,16 +388,46 @@ class Tray:
         subprocess.Popen(["xdg-open", url])
 
     def on_start(self, _w):
-        steps = []
+        self.notice = None
+        start = [["start", NAME]]
         if not container_exists():
             os.makedirs(STATE_DIR, exist_ok=True)
             os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-            steps += [["pull", IMAGE], create_args()]
+            if podman("image", "exists", IMAGE).returncode != 0:     # first Start: build it
+                self.build_image([create_args(), *start], then=self.check_folders_later)
+                return
+            start = [create_args(), *start]
         elif DOWNLOAD_DIR not in container_mounts():   # created before 12-05: recreate, same image
             os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-            steps += [["rm", NAME], create_args()]
-        self.notice = None
-        self.run_steps(steps + [["start", NAME]], "starting...", then=self.check_folders_later)
+            start = [["rm", NAME], create_args(container_image() or IMAGE), *start]
+        self.run_steps(start, "starting...", then=self.check_folders_later)
+
+    def build_image(self, after, then=None, unless_current=False):
+        """Tribler's latest release from GitHub: download and check its package, build IMAGE
+        from it, then the podman steps AFTER (and THEN). UNLESS_CURRENT: nothing to do when the
+        container already runs an image of that version. The network part runs in a thread."""
+        self.busy = True
+        self.refresh("asking GitHub for Tribler's latest release...")
+
+        def work():
+            try:
+                version, url, size, sha256 = latest_release()
+                if unless_current and image_version() == version and container_image() == IMAGE:
+                    GLib.idle_add(self.finish, f"Tribler {version} is the latest - nothing to update")
+                    return
+                GLib.idle_add(self.refresh, f"downloading Tribler {version}...")
+                prepare_build(version, url, size, sha256)
+            except ReleaseError as e:
+                GLib.idle_add(self.finish, str(e))
+                return
+            GLib.idle_add(self.run_steps, [build_args(), *after],
+                          f"building Tribler {version} (a few minutes)...", then)
+        threading.Thread(target=work, daemon=True).start()
+
+    def finish(self, note):
+        self.busy = False
+        self.refresh(note)
+        return False
 
     def on_launch(self):
         """At the indicator's own start Tribler may be running already - maybe in a container
@@ -346,9 +470,10 @@ class Tray:
     def on_update(self, _w):
         os.makedirs(STATE_DIR, exist_ok=True)
         os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-        # image prune: the old image is left untagged and unused once the container is recreated
-        self.run_steps([["pull", IMAGE], ["rm", "--ignore", NAME], create_args(),
-                        ["image", "prune", "--force"]], "updating...")
+        # image prune: the old image is left untagged and unused once the container is recreated;
+        # Tribler's own image (before 12-05) is still tagged: removed by name
+        self.build_image([["rm", "--ignore", NAME], create_args(), ["image", "rm", "--ignore", OLD_IMAGE],
+                          ["image", "prune", "--force"]], unless_current=True)
 
     def watch_events(self):
         """Follow `podman events` for the container; restart the watcher if it ends."""

@@ -41,8 +41,8 @@ not on real hardware.
 - **Disk:** the internal disk, picked from a menu. Mounted disks are not offered.
 - **Network:** wired or Wi-Fi during the whole install. It downloads from Gentoo's mirrors and
   binary host, GitHub (the Unity overlay), the vendors of some listed apps (Chrome, Zoom) and,
-  later, ghcr.io (the Tribler image, if you keep it). The install stops at the first failed
-  download.
+  later, for Tribler's image (if you keep it): GitHub (Tribler's release), Docker Hub (the
+  Ubuntu base) and Ubuntu's archive. The install stops at the first failed download.
 - **Memory:** 4 GB and up; the installer sizes things from the RAM. The ZFS read cache gets a
   quarter of it (1 to 8 GiB), builds one job per 2 GB. From 16 GB: compressed swap in RAM (zram),
   no swap partition. Under 16 GB: a swap partition of twice the RAM (at most 16 GiB) between the
@@ -223,8 +223,9 @@ version) need pinning again.
     quit without asking about unsaved documents; with this setting on, their text is kept as
     drafts and comes back next time.
 22. **Tribler** (if `podman` is in your app list): the panel indicator -> Start (the first start
-    downloads the image: a few minutes) -> Open. To update it: Stop -> Update Tribler image ->
-    Start; your settings and downloads stay. Downloads go to `~/Downloads/Tribler`, and Tribler
+    builds Tribler's image from its latest release: a few minutes) -> Open. To update it: Stop ->
+    Update Tribler image (it does nothing if you have the latest release) -> Start; your settings
+    and downloads stay. Downloads go to `~/Downloads/Tribler`, and Tribler
     shows that folder by its real name. After each start the indicator checks that Tribler saves
     there (a `~/.Tribler` brought from another machine can name a folder the container cannot
     write) and resets it if not.
