@@ -224,9 +224,10 @@ version) need pinning again.
     drafts and comes back next time.
 22. **Tribler** (if `podman` is in your app list): the panel indicator -> Start (the first start
     downloads the image: a few minutes) -> Open. To update it: Stop -> Update Tribler image ->
-    Start; your settings and downloads stay. Downloads go to `~/Downloads/Tribler`: after each
-    start the indicator checks that Tribler saves there (a `~/.Tribler` brought from another
-    machine can name a folder the container cannot write) and resets it if not.
+    Start; your settings and downloads stay. Downloads go to `~/Downloads/Tribler`, and Tribler
+    shows that folder by its real name. After each start the indicator checks that Tribler saves
+    there (a `~/.Tribler` brought from another machine can name a folder the container cannot
+    write) and resets it if not.
 23. **Brave** (optional): in `~/gentoo-zfs-laptop` run `sudo ./deploy --group brave`, then
     `sudo world-update`. It asks you to confirm Brave's signing key: compare the fingerprints with
     <https://brave.com/signing-keys/> before you say yes.
