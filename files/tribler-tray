@@ -7,6 +7,8 @@ installed for it only, and a pyenv or virtualenv python3 found first has none (1
 Tribler runs headless in the container, with no access to your desktop session.
 This small indicator runs on the host and controls it:
     status line, Open Tribler (web interface), Start, Stop, Update image, Quit indicator
+Stop asks Tribler to shut down through its web API (a signal cannot: see request_shutdown) and
+kills it only if it has not exited within a minute.
 The first Start downloads Tribler's official image and creates the container. Updates happen
 only from "Update Tribler image" (Tribler stopped): it downloads the newest image, recreates the
 container from it and removes the old image; your data and the key stay.
@@ -123,14 +125,25 @@ def container_running():
     return r.returncode == 0 and r.stdout.strip() == "true"
 
 
-def api(path, data=None):
-    """Tribler's REST API: GET path, or POST data as JSON. No proxy: it is this machine."""
+def api(path, data=None, method=None, timeout=10):
+    """Tribler's REST API: GET path, or POST data as JSON (or METHOD). No proxy: it is this machine."""
     req = urllib.request.Request(
-        f"http://localhost:{PORT}/api/{path}", method="GET" if data is None else "POST",
+        f"http://localhost:{PORT}/api/{path}", method=method or ("GET" if data is None else "POST"),
         data=None if data is None else json.dumps(data).encode(),
         headers={"X-Api-Key": api_key(), "Content-Type": "application/json"})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as r:
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout) as r:
         return json.load(r)
+
+
+def request_shutdown():
+    """Ask Tribler to shut down cleanly (what its own Quit does); True if it accepted.
+    Needed because a signal cannot do it: Tribler has no SIGTERM handler, and as the container's
+    first process (PID 1) it ignores a signal it has no handler for - `podman stop` alone waited
+    its full timeout and killed it (exit code 137), so Tribler's own shutdown never ran."""
+    try:
+        return bool(api("shutdown", method="PUT", timeout=5).get("shutdown"))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def below(path, folder):
@@ -318,7 +331,17 @@ class Tray:
         return False
 
     def on_stop(self, _w):
-        self.run_steps([["stop", "--time", "30", NAME]], "stopping...")
+        """Tribler's own shutdown through its API, then `podman stop` - which returns as soon as
+        Tribler has exited, and kills it only if it is still running after the timeout: 60 s
+        when Tribler is shutting down (saving its state takes a while), 30 s if it did not
+        answer (then nothing but the kill will stop it)."""
+        self.busy = True
+        self.refresh("stopping...")
+
+        def work():
+            timeout = "60" if request_shutdown() else "30"
+            GLib.idle_add(self.run_steps, [["stop", "--time", timeout, NAME]], "stopping...")
+        threading.Thread(target=work, daemon=True).start()
 
     def on_update(self, _w):
         os.makedirs(STATE_DIR, exist_ok=True)
