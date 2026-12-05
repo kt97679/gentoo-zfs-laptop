@@ -159,7 +159,7 @@ not on real hardware.
 
    Look for: `runtime failures: 0`; a ZFSBootMenu entry first in the boot order; `initramfs ...
    contains zfs and no pool key`; `ZFSBootMenu hooks in the image: ...` (two); `no key file`;
-   `keylocation prompt` and `gentoo-laptop:key-injection on`; `SSH: keys only; 1 key(s) ...` and
+   `keylocation prompt` and `local:key-injection on`; `SSH: keys only; 1 key(s) ...` and
    `SSH: sshd's settings checked`; `N files, all as deployed`; sanoid
    installed. If it prints
    **No ZFSBootMenu entry yet - do NOT reboot**, don't: something failed - see the log.
@@ -283,8 +283,10 @@ version) need pinning again.
   upgraded pool, and the laptop would not boot.
 - **The pool passphrase** is asked once, by ZFSBootMenu, and handed to the system's own startup
   (its initramfs) in memory for that boot only; no key file exists on the disk or in `/boot`.
-  `sudo zfs set gentoo-laptop:key-injection=off gentoo` turns that off: then the system asks a
+  `sudo zfs set local:key-injection=off gentoo` turns that off: then the system asks a
   second time after ZFSBootMenu (`Encrypted ZFS password for gentoo`); `=on` turns it back on.
+  (Installs before December 2026 set it as `gentoo-laptop:key-injection`; that old name still
+  counts while `local:key-injection` is unset.)
   The same second prompt appears whenever the hand-over cannot be made - the boot goes on. On
   rescue media, `zpool import -N gentoo && zfs load-key gentoo` asks for the passphrase. To change
   it: `sudo zfs change-key gentoo`.

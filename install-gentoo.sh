@@ -435,7 +435,7 @@ zfs create -o mountpoint=/home/storage -o recordsize=1M "$POOL/storage"
 zpool set bootfs="$POOL/ROOT/default" "$POOL"
 zpool set cachefile=/etc/zfs/zpool.cache "$POOL"
 zfs set org.zfsbootmenu:commandline="rw quiet loglevel=4" "$POOL/ROOT"
-zfs set gentoo-laptop:key-injection=on "$POOL"   # the hook's switch (off: the system asks again)
+zfs set local:key-injection=on "$POOL"   # the hook's switch (off: the system asks again)
 zfs list -o name,mountpoint,canmount,encryptionroot
 
 ### Stage 3 #####################################################################

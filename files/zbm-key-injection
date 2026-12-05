@@ -16,14 +16,16 @@
 #               is busy"). The kernel unpacks the appended archive over the initramfs; the hook
 #               loads the key before OpenZFS's mount hook would ask (keylocation=prompt) and
 #               deletes it.
-# On only while the encryption root has gentoo-laptop:key-injection=on. Anything missing or failing
+# On only while the encryption root has local:key-injection=on (installs before 12-05 set
+# gentoo-laptop:key-injection, still read while the new name is unset). Anything missing or failing
 # leaves ZFSBootMenu as it is without this hook: its own prompt, and the system initramfs asks
 # again (OpenZFS's mount-zfs.sh). Written against ZFSBootMenu 3.1.0's kexec_kernel, which reads
 # after boot-sel.d only os-release, a devicetree if org.zfsbootmenu:devicetree is set (then this
 # hook does not inject), the kernel and the initramfs - re-read kexec_kernel when ZFSBootMenu is
 # updated. Tests: tools/test-key-injection.sh (stubs, a mount namespace, qemu boots).
 export LC_ALL=C            # byte lengths and plain sorting
-PROP="gentoo-laptop:key-injection"
+PROP="local:key-injection"
+OLD_PROP="gentoo-laptop:key-injection"     # its name until 12-05
 STATE=/run/key-injection   # RAM in ZFSBootMenu
 KEYS="$STATE/keys"
 VIEW="$STATE/view"
@@ -41,7 +43,12 @@ command -v zinfo >/dev/null 2>&1 || zinfo() { :; }
 command -v zwarn >/dev/null 2>&1 || zwarn() { :; }
 say() { echo "$TAG: $*" >&2; zwarn "$TAG: $*"; }
 
-prop_on() { [ "$(zfs get -H -o value "$PROP" "$1" 2>/dev/null)" = on ]; }
+prop_on() {   # the new name decides once it is set; unset ("-"), the old one
+    local v
+    v="$(zfs get -H -o value "$PROP" "$1" 2>/dev/null)"
+    [ "$v" = - ] && v="$(zfs get -H -o value "$OLD_PROP" "$1" 2>/dev/null)"
+    [ "$v" = on ]
+}
 keyfile() { printf '%s/%s' "$KEYS" "${1//\//+}"; }   # dataset names cannot contain +
 size_of() {   # size in bytes (the image has ls, not stat or wc)
     local out

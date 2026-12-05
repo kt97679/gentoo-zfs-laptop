@@ -51,7 +51,7 @@ zpool status -P "$POOL" | grep -E 'state:|/dev/|errors:'
 vdev="$(zpool status -P "$POOL" | awk '/\/dev\// {print $1; exit}')"   # the pool's partition
 zpool get -H -o property,value bootfs,compatibility,autotrim,ashift "$POOL"
 zfs get -H -o name,property,value org.zfsbootmenu:commandline "$POOL/ROOT"
-zfs get -H -o name,property,value keylocation,gentoo-laptop:key-injection "$POOL"   # want prompt, on
+zfs get -H -o name,property,value keylocation,local:key-injection "$POOL"   # want prompt, on
 
 if [ "$(zfs get -H -o value keystatus "$POOL")" != "available" ]; then
     echo "Enter the pool passphrase:"
