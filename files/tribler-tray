@@ -7,6 +7,12 @@ This small indicator runs on the host and controls it:
 The first Start downloads Tribler's official image and creates the container. Updates happen
 only from "Update Tribler image" (Tribler stopped): it downloads the newest image, recreates the
 container from it and removes the old image; your data and the key stay.
+After each Start (and when the indicator starts with Tribler running) it checks where Tribler
+saves: settings that came with a ~/.Tribler from another machine can name a folder the container
+cannot write (a restored one had /home/USER/Downloads, which does not exist in the container).
+The download folder is reset to ~/Downloads/Tribler, a "move when finished" or ".torrent copies"
+folder outside it is turned off, and the status line says so - and counts the downloads that
+still save outside it (remove and add those again).
 
 Files:  ~/.Tribler                         Tribler's own data (kept across updates)
         ~/Downloads/Tribler                downloads
@@ -16,9 +22,13 @@ Status changes come from `podman events`, so the icon updates without polling. T
 our own (a download arrow: solid = running, outline = stopped), not the theme's network icons,
 which looked like the network indicator.
 """
+import json
 import os
 import secrets
 import subprocess
+import threading
+import time
+import urllib.request
 
 import gi
 
@@ -39,6 +49,7 @@ CONF_DIR = os.path.join(HOME, ".config", "tribler-podman")
 KEY_FILE = os.path.join(CONF_DIR, "api-key")
 STATE_DIR = os.path.join(HOME, ".Tribler")
 DOWNLOAD_DIR = os.path.join(HOME, "Downloads", "Tribler")
+CONTAINER_DOWNLOADS = "/home/ubuntu/Downloads"     # DOWNLOAD_DIR as Tribler sees it
 ICON_RUNNING = "tribler-tray-running"
 ICON_STOPPED = "tribler-tray-stopped"
 ICONS = {   # light glyphs for Unity's dark panel, 22 px
@@ -94,6 +105,52 @@ def container_running():
     return r.returncode == 0 and r.stdout.strip() == "true"
 
 
+def api(path, data=None):
+    """Tribler's REST API: GET path, or POST data as JSON. No proxy: it is this machine."""
+    req = urllib.request.Request(
+        f"http://localhost:{PORT}/api/{path}", method="GET" if data is None else "POST",
+        data=None if data is None else json.dumps(data).encode(),
+        headers={"X-Api-Key": api_key(), "Content-Type": "application/json"})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as r:
+        return json.load(r)
+
+
+def inside_downloads(path):
+    return path == CONTAINER_DOWNLOADS or path.startswith(CONTAINER_DOWNLOADS + "/")
+
+
+def check_folders(wait=120):
+    """Make Tribler save only where the container can write; returns a note for the status line,
+    or None. Waits up to WAIT seconds for the API (Tribler takes a while to start)."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            defaults = api("settings")["settings"]["libtorrent"]["download_defaults"]
+            break
+        except (OSError, ValueError, KeyError, TypeError):
+            if time.monotonic() > deadline:
+                return None                   # not answering: nothing we can tell
+            time.sleep(2)
+    fix = {}
+    if not inside_downloads(defaults.get("saveas") or ""):
+        fix["saveas"] = CONTAINER_DOWNLOADS
+    for key in ("completed_dir", "torrent_folder"):      # optional folders: "" = off
+        if defaults.get(key) and not inside_downloads(defaults[key]):
+            fix[key] = ""
+    notes = []
+    try:
+        if fix:
+            api("settings", {"libtorrent": {"download_defaults": fix}})
+            notes.append("download folder reset to ~/Downloads/Tribler")
+        outside = [d for d in api("downloads").get("downloads", [])
+                   if not inside_downloads(d.get("destination") or "")]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "could not check the download folder - see Settings in Tribler"
+    if outside:
+        notes.append(f"{len(outside)} download(s) save outside it - remove and add again")
+    return "; ".join(notes) or None
+
+
 def create_args():
     # keep-id maps you to the image's user (uid 1000), so files in the mounted
     # folders belong to you; -s = headless (no GUI or tray inside the container)
@@ -109,6 +166,7 @@ def create_args():
 class Tray:
     def __init__(self):
         self.busy = False
+        self.notice = None                    # from the folder check, shown while running
         self.ind = AppIndicator.Indicator.new_with_path(
             "tribler-tray", ICON_STOPPED, AppIndicator.IndicatorCategory.APPLICATION_STATUS,
             icon_dir())
@@ -126,6 +184,8 @@ class Tray:
         self.ind.set_menu(menu)
         self.refresh()
         self.watch_events()
+        if container_running():
+            self.check_folders_later()
 
     @staticmethod
     def _item(menu, label, callback, first=None):
@@ -140,7 +200,7 @@ class Tray:
     def refresh(self, note=None):
         running = container_running()
         state = "running" if running else ("stopped" if container_exists() else "not set up yet")
-        text = note or state
+        text = note or (f"{state} - {self.notice}" if running and self.notice else state)
         self.status.set_label(f"Tribler: {text}")
         self.ind.set_icon_full(ICON_RUNNING if running else ICON_STOPPED, f"Tribler {text}")
         self.open.set_sensitive(running and not self.busy)
@@ -149,8 +209,9 @@ class Tray:
         self.update.set_sensitive(not running and not self.busy)
         return False
 
-    def run_steps(self, steps, note):
-        """Run podman commands one after another without blocking the panel."""
+    def run_steps(self, steps, note, then=None):
+        """Run podman commands one after another without blocking the panel; THEN() after all
+        of them succeeded."""
         self.busy = True
         self.refresh(note)
 
@@ -158,6 +219,8 @@ class Tray:
             if not remaining:
                 self.busy = False
                 self.refresh()
+                if then is not None:
+                    then()
                 return
             what = " ".join(remaining[0][:2]) if remaining[0][0] == "image" else remaining[0][0]
             # Gio.Subprocess, not GLib.spawn_async: PyGObject 3.5x's spawn_async adds
@@ -196,7 +259,21 @@ class Tray:
             os.makedirs(STATE_DIR, exist_ok=True)
             os.makedirs(DOWNLOAD_DIR, exist_ok=True)
             steps += [["pull", IMAGE], create_args()]
-        self.run_steps(steps + [["start", NAME]], "starting...")
+        self.notice = None
+        self.run_steps(steps + [["start", NAME]], "starting...", then=self.check_folders_later)
+
+    def check_folders_later(self):
+        """check_folders in a thread (it waits for Tribler's API); the panel stays responsive."""
+        def work():
+            note = check_folders()
+            GLib.idle_add(self.show_notice, note)
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_notice(self, note):
+        self.notice = note
+        if not self.busy:
+            self.refresh()
+        return False
 
     def on_stop(self, _w):
         self.run_steps([["stop", "--time", "30", NAME]], "stopping...")
