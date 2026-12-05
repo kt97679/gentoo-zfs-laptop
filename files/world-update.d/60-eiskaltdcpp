@@ -1,5 +1,5 @@
 #!/bin/bash
-# /etc/world-update.d/60-eiskaltdcpp - world-update plugin: EiskaltDC++ from its Qt 6 fork
+# /usr/local/etc/world-update.d/60-eiskaltdcpp - world-update plugin: EiskaltDC++ from its Qt 6 fork
 # (https://github.com/Delitants/eiskaltdcpp) as net-p2p/eiskaltdcpp in the local repository.
 # Gentoo dropped the original EiskaltDC++ (2025) and Qt 5 (2026). In the "before-update" stage
 # (other stages: nothing to do) it:
@@ -16,19 +16,25 @@
 # Never downgrades: a newest tag older than the local ebuild (e.g. after switching the channel
 # back to releases) keeps the local one. Portage rebuilds it when its libraries change. When this
 # plugin's template changes, the local ebuild is refreshed in place (same version, no rebuild).
-# Settings (optional): /etc/world-update.d/60-eiskaltdcpp.conf, a data file beside the plugin:
-#     EISKALTDCPP_CHANNEL=pre      # release (default) or pre
+# Setting: EISKALTDCPP_CHANNEL in local.conf - release (the default) or pre (local.conf.example).
 # Install: sudo ./deploy --group eiskaltdcpp (from the checkout), then sudo world-update.
 set -Eeuo pipefail
 [ "${1:-}" = before-update ] || exit 0
 
-CONF="${EISKALTDCPP_CONF:-/etc/world-update.d/60-eiskaltdcpp.conf}"   # (the EISKALTDCPP_* paths
-if [ -r "$CONF" ]; then                                                  #  point tests at stand-ins)
-    # shellcheck source=/dev/null
-    . "$CONF"
-fi
-CHANNEL="${EISKALTDCPP_CHANNEL:-release}"
-REPO_URL="${EISKALTDCPP_REPO:-https://github.com/Delitants/eiskaltdcpp}"
+# local_setting NAME DEFAULT PATTERN - this machine's NAME from /usr/local/etc/local.conf
+# (local.conf in the checkout, installed by ./deploy; local.conf.example explains
+# every setting) when it is set and the whole value matches PATTERN, an extended regex; otherwise
+# DEFAULT, and a bad value is said on stderr. Every file that reads local.conf has this same copy.
+LOCAL_CONF="${LOCAL_CONF:-/usr/local/etc/local.conf}"   # (tests point it elsewhere)
+local_setting() {
+    _ls=""
+    [ ! -r "$LOCAL_CONF" ] || _ls="$(sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$LOCAL_CONF" | tail -n 1)"
+    if [ -z "$_ls" ]; then printf '%s\n' "$2"
+    elif printf '%s\n' "$_ls" | grep -Eqx -- "$3"; then printf '%s\n' "$_ls"
+    else echo "${0##*/}: $1=$_ls in $LOCAL_CONF is not valid - ${2:-the default} instead" >&2; printf '%s\n' "$2"; fi
+}
+CHANNEL="$(local_setting EISKALTDCPP_CHANNEL 'release' 'release|pre')"   # (the EISKALTDCPP_* paths
+REPO_URL="${EISKALTDCPP_REPO:-https://github.com/Delitants/eiskaltdcpp}"   #  point tests at stand-ins)
 WORLD="${EISKALTDCPP_WORLD:-/var/lib/portage/world}"
 USEFILE="${EISKALTDCPP_USEFILE:-/etc/portage/package.use/eiskaltdcpp}"
 ATOM=net-p2p/eiskaltdcpp
@@ -89,7 +95,7 @@ for e in "$pkgdir"/eiskaltdcpp-*.ebuild; do
 done
 
 # 3. The Qt 6 parts the build needs (Portage would otherwise stop the whole world update).
-printf '%s\n' '# written by /etc/world-update.d/60-eiskaltdcpp' \
+printf '%s\n' '# written by /usr/local/etc/world-update.d/60-eiskaltdcpp' \
     'dev-qt/qtbase concurrent dbus gui network sql sqlite widgets xml X' \
     'dev-qt/qttools linguist' > "$tmp/use"
 mkdir -p "${USEFILE%/*}"
@@ -100,7 +106,7 @@ if [ -n "$current" ] && newer "$current" "$pv"; then
     pv="$current"; tag="$(tag_of "$current")"
 fi
 sed "s/@TAG@/$tag/" > "$tmp/ebuild" <<'EBUILD_EOF'
-# Written by /etc/world-update.d/60-eiskaltdcpp - do not edit: the next world-update may replace it.
+# Written by /usr/local/etc/world-update.d/60-eiskaltdcpp - do not edit: the next world-update may replace it.
 EAPI=8
 inherit cmake xdg
 

@@ -1,13 +1,16 @@
 #!/bin/bash
-# /usr/local/sbin/hotspot - share this laptop's connection over Wi-Fi with your own devices (your
-# phone, the family's), for example in a hotel that lets one device in per sign-in.
-#   sudo hotspot start     start it: the laptop stays connected as it is (Wi-Fi after the hotel's
-#                          sign-in page, or a cable) and serves a WPA2 network of its own besides;
-#                          shows its name, its passphrase and a QR code to scan with a phone
-#   sudo hotspot status    on or off, the name and passphrase, the devices connected
-#   sudo hotspot qr        the QR code again
-#   sudo hotspot stop      stop it; sudo hotspot restart: stop, then start (after the laptop moved
-#                          to another network)
+# /usr/local/sbin/wifi-hotspot - share this laptop's connection over Wi-Fi with your own devices
+# (your phone, the family's), for example in a hotel that lets one device in per sign-in.
+#   sudo wifi-hotspot start     start it: the laptop stays connected as it is (Wi-Fi after the
+#                               hotel's sign-in page, or a cable) and serves a WPA2 network of its
+#                               own besides; shows its name, its passphrase and a QR code to scan
+#   sudo wifi-hotspot status    on or off, the name and passphrase, the devices connected
+#   sudo wifi-hotspot qr        the QR code again
+#   sudo wifi-hotspot stop      stop it; sudo wifi-hotspot restart: stop, then start (after the
+#                               laptop moved to another network)
+# Called hotspot until 12-04 (Gentoo's dev-debug/hotspot, KDAB's perf GUI, has that command); its
+# own names inside - /run/hotspot, /var/lib/hotspot, the nftables table, the HOTSPOT_* settings -
+# stayed, so the network's name and passphrase, made up once, are kept.
 # How: a second, virtual interface (ap0) on the same Wi-Fi card - the QCNFA765 (ath11k) runs a
 # station and access points at once, on one channel or two - with hostapd as the access point,
 # dnsmasq handing out addresses and DNS on ap0 only, and nftables translating the hotspot's
@@ -41,8 +44,8 @@ PSK_SET=$(local_setting HOTSPOT_PASSPHRASE '' '[A-Za-z0-9._~!@$%^&*()+=,:;?/-]{8
 BAND=$(local_setting HOTSPOT_BAND 'bg' 'bg|a')
 CHANNEL=$(local_setting HOTSPOT_CHANNEL '0' '0|[1-9]|1[0-4]|3[2-9]|[4-9][0-9]|1[0-9][0-9]')
 
-say() { echo "hotspot: $*"; }
-die() { echo "hotspot: $*" >&2; exit 1; }
+say() { echo "wifi-hotspot: $*"; }
+die() { echo "wifi-hotspot: $*" >&2; exit 1; }
 
 uplink() {   # the interface of the default IPv4 route: the connection to share
     ip -4 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}'
@@ -171,7 +174,7 @@ start() {
     sysctl -qw "net.ipv6.conf.$AP.disable_ipv6=1" 2>/dev/null || true   # IPv4 only: nothing to hand out
     ip addr add "$net.1/24" dev "$AP"
     cat > "$RUN/hostapd.conf" <<EOF
-# written by hotspot - $(date)
+# written by wifi-hotspot - $(date)
 interface=$AP
 driver=nl80211
 ctrl_interface=$RUN/hostapd
@@ -244,7 +247,7 @@ status() {
     say "$(sed 's/ /, /g' "$RUN/info" 2>/dev/null)"
     n="$(iw dev "$AP" station dump 2>/dev/null | grep -c '^Station' || true)"
     say "devices connected: $n"
-    if [ -s "$RUN/leases" ]; then awk '{printf "hotspot:   %-15s %s\n", $3, ($4 == "*" ? $2 : $4)}' "$RUN/leases"; fi
+    if [ -s "$RUN/leases" ]; then awk '{printf "wifi-hotspot:   %-15s %s\n", $3, ($4 == "*" ? $2 : $4)}' "$RUN/leases"; fi
     if [ "${1:-}" != brief ]; then qr; fi
 }
 
@@ -255,5 +258,5 @@ case "${1:-}" in
     restart) stop; start ;;
     status)  status brief ;;
     qr)      if running; then qr; else say "off"; fi ;;
-    *)       echo "usage: sudo hotspot start | stop | restart | status | qr" >&2; exit 2 ;;
+    *)       echo "usage: sudo wifi-hotspot start | stop | restart | status | qr" >&2; exit 2 ;;
 esac

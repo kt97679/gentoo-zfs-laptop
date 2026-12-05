@@ -136,8 +136,8 @@ SANOID_SNAPSHOTS=0
 
 # --- Settings from the environment, needed before .config is read.
 # BACKUP_ROOT (required, checked above): one directory per host in it, and backupctl's marker
-LOG_DIR=${LOG_DIR:-/var/log/backup-script}
-LOCK_DIR=${LOCK_DIR:-/run/lock/backup-script}
+LOG_DIR=${LOG_DIR:-/var/log/backup-host}       # (/var/log/backup-script until 12-04)
+LOCK_DIR=${LOCK_DIR:-/run/lock/backup-host}
 MOUNTINFO=${MOUNTINFO:-/proc/self/mountinfo} # the mount table; replaceable for tests
 # With SANOID_SNAPSHOTS=1: 1 also backs up the current state, after copying any
 # new sanoid snapshots.
@@ -151,7 +151,7 @@ BACKUP_ROOT_MARKER=.backupctl # in BACKUP_ROOT: written by backupctl --add, root
 COMPLETE_MARKER=.complete
 HARDLINK_STAGING_NAME=.latest.incomplete
 BTRFS_STAGING_NAME=.staging
-ZFS_SNAPSHOT_PREFIX=backup-script
+ZFS_SNAPSHOT_PREFIX=backup-script   # kept from misc: renamed, the old ones would never be cleaned up
 ACCEPT_EMPTY_FILE=.accept-empty-sources
 ACCEPT_LARGE_PRUNE_FILE=.accept-large-prune
 

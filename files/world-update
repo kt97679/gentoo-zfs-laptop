@@ -22,18 +22,14 @@
 #      /boot files of kernels whose package is gone (the kernel package leaves them), old source
 #      files and old binary packages;
 #   9. runs the plugins' "after-update" stage;
-#  10. reports configuration files to merge, unread news, security advisories, what is left to
-#      update (updates-count, if installed: also the count byobu's status line shows), failed
-#      plugins, a pool key file found in step 7,
-#      any log over 50 MB in /var/log or the homes (a safety net for logs nothing trims; logrotate's
-#      dated copies, NAME-YYYYMMDD[.gz], and atop's daily files are skipped - logrotate and atop
-#      trim them), how big atop's logs grow (a recent day, and all the days atop keeps), whether
-#      every host on the backup drives plugged in now was backed up within a day (backupctl
-#      --check, if deployed), and whether the run's cgroup - the desktop session's, from a
+#  10. reports what on the machine wants a look - checkup's report (configuration files to merge,
+#      news, security advisories, what is left to update, logs nothing trims, atop's size,
+#      backups; checkup also runs on its own) - and this run's own: failed plugins, a pool key
+#      file found in step 7, and whether the run's cgroup - the desktop session's, from a
 #      terminal there - went over its soft memory cap (session-memory-limit) while it ran:
 #      slowed, never stopped; with how long its tasks waited on memory meanwhile
 #      (memory.pressure "some" total, when the kernel has PSI).
-# Plugins: executable files in /etc/world-update.d, run in name order with the stage as their one
+# Plugins: executable files in /usr/local/etc/world-update.d, run in name order with the stage as their one
 # argument: "before-update" (after the sync, before the snapshot and the world emerge - e.g. write
 # an ebuild to a local repository) and "after-update" (after the cleanup). A plugin exits 0 for a
 # stage it has no use for. Names are letters, digits, - and _ only (like run-parts: x.bak, x~ and
@@ -45,6 +41,7 @@ set -Eeuo pipefail
 (( EUID == 0 )) || exec sudo -- "$0" "$@"
 
 LOG=/var/log/world-update.log
+CHECKUP="${WORLD_UPDATE_CHECKUP:-/usr/local/sbin/checkup}"   # (tests point it at the checkout's)
 KEEP_SNAPSHOTS=5
 exec > >(trap '' INT; exec tee -a "$LOG") 2>&1   # tee ignores Ctrl-C: the messages after it still show
 # The soft memory cap of the cgroup this run is in: its memory.events "high" counter (times the
@@ -59,7 +56,7 @@ dur() { if [ "$1" -ge 3600 ]; then printf '%d h %d min' $(($1 / 3600)) $(($1 % 3
 mem_high_start="$(mem_events)" mem_stall_start="$(mem_stall)"
 die()  { echo "ERROR: $*" >&2; exit 1; }
 step() { printf '\n\033[1;32m>>> %s\033[0m\n' "$*"; }
-PLUGIN_DIR=/etc/world-update.d
+PLUGIN_DIR=/usr/local/etc/world-update.d   # (/etc/world-update.d until 12-04)
 failed_plugins=()
 root_only() {   # owned by root, not writable by group or others
     [ "$(stat -c %u "$1")" = 0 ] && (( (8#$(stat -c %a "$1") & 8#022) == 0 ))
@@ -231,61 +228,9 @@ run_plugins after-update
 trap - EXIT; settle_snapshot
 
 step "Things to look at"
-cfg="$(find /etc -name '._cfg[0-9][0-9][0-9][0-9]_*' 2>/dev/null | wc -l)"
-news="$(eselect news count new 2>/dev/null || echo 0)"
-echo "configuration files to merge: $cfg"
-[ "$cfg" = 0 ] || echo "  merge them with: dispatch-conf"
-echo "unread news: $news"
-[ "$news" = 0 ] || echo "  read them with: eselect news read"
-rc=0; affected="$(glsa-check --test all 2>/dev/null)" || rc=$?   # 0: none, 6: listed, else error
-case "$rc" in
-    0) echo "security advisories: none affect this system" ;;
-    6) echo "security advisories affecting this system (details: glsa-check --dump ID):"
-       while read -r id; do echo "  $id"; done <<<"$affected" ;;
-    *) echo "security advisories: glsa-check failed (exit $rc) - run it by hand: glsa-check --test all" ;;
-esac
-# What is left to update now (none, unless excluded or failed), and byobu's count with it
-[ ! -x /usr/local/sbin/updates-count ] || /usr/local/sbin/updates-count || true
-# A safety net for logs nothing trims (an application's own log, a desktop session of months):
-# every log file over 50 MB in /var/log and in the homes - not logrotate's dated copies.
-big="$( { find /var/log -xdev -regextype posix-extended -type f \
-              ! -regex '.*-[0-9]{8}(\.(gz|xz|zst|bz2|lz4))?' ! -regex '/var/log/atop/atop_[0-9]{8}' -size +50M || true
-          find /home -mindepth 2 -maxdepth 5 -type f \( -name '*.log' -o -name '*.log.*' \
-              -o -name '.xsession-errors*' \) -size +50M || true; } 2>/dev/null | sort)"
-if [ -z "$big" ]; then
-    echo "logs over 50 MB: none"
-else
-    echo "logs over 50 MB - nothing trims them; see whether they need rotation:"
-    while read -r f; do printf '  %s %s\n' "$(du -h --apparent-size "$f" | cut -f1)" "$f"; done <<<"$big"
-fi
-# atop trims its own logs after ATOP_DAYS (read here as atop.daily reads it), so what matters is
-# their size: the recent full days' average (today's file still grows) and that times the days
-# kept. Planned: about 13 MB a day (files/atop.default); much more means something starts
-# processes all the time - each one is a record in every sample (12-04: byobu's status bar at
-# its 1 s refresh, 140 a second, 300 MB a day).
-if [ -d /var/log/atop ]; then
-    # shellcheck disable=SC1091   # atop's settings, deployed with this script
-    atop_size="$(trap - ERR; set +eu   # (a subshell: these stay inside)
-        . /etc/default/atop >/dev/null 2>&1
-        keep="${LOGGENERATIONS:-28}"; [[ "$keep" =~ ^[0-9]+$ ]] || keep=28
-        find /var/log/atop -maxdepth 1 -type f -regextype posix-extended -regex '.*/atop_[0-9]{8}' \
-            ! -name "atop_$(date +%Y%m%d)" -printf '%f %s\n' 2>/dev/null | sort | tail -n 7 |
-        awk -v keep="$keep" '
-            function sz(m) { return m >= 1024 ? sprintf("%.1f GB", m / 1024) : sprintf("%d MB", m) }
-            { s += $2; n++ }
-            END { if (!n) exit
-                  day = s / n / 1048576; all = day * keep
-                  printf "atop\047s logs: %s a day lately, about %s with the %d days atop keeps", sz(day), sz(all), keep
-                  if (all > 2048) printf " - more than planned (13 MB a day): see what starts so many processes (atopsar -P, clones/s), or lower ATOP_INTERVAL or ATOP_DAYS in local.conf"
-                  print "" }')"
-    [ -z "$atop_size" ] || echo "$atop_size"
-fi
-# A host whose backups fail says nothing anywhere else (12-04: four machines for six days - root's
-# known_hosts is empty on a new install); backupctl --check names each one over a day old.
-if [ -x /usr/local/sbin/backupctl ]; then
-    backups="$(trap - ERR; /usr/local/sbin/backupctl --check 2>&1; :)"   # (exit 1 when one is old)
-    echo "backups: ${backups//$'\n'/$'\n'  }"
-fi
+# The machine's own state - configuration files, news, advisories, what is left to update, big
+# logs, atop's size, backups - is checkup's (it runs on its own too); this run's own follows.
+if [ -x "$CHECKUP" ]; then "$CHECKUP" || true; else echo "checkup: not installed (./deploy, group base)"; fi
 mem_limit="$(cat "$mem_cg/memory.high" 2>/dev/null || true)"; mem_high_end="$(mem_events)" mem_stall_end="$(mem_stall)"
 waited=""
 if [[ "$mem_stall_start" =~ ^[0-9]+$ && "$mem_stall_end" =~ ^[0-9]+$ ]]; then
@@ -304,6 +249,10 @@ if [ -n "$initramfs_keys" ]; then
     echo "pool key file in the new initramfs: $initramfs_keys - readable by anyone who can read"
     echo "  /boot; key injection needs none: drop it from /etc/dracut.conf.d, then"
     echo "  emerge --config sys-kernel/gentoo-kernel-bin"
+fi
+if [ -d /etc/world-update.d ]; then   # where plugins were until 12-04
+    echo "/etc/world-update.d is no longer read - plugins live in $PLUGIN_DIR (deploy puts its own"
+    echo "  there): move what is left (Brave's keyring), then remove it"
 fi
 if [ "${#failed_plugins[@]}" = 0 ]; then
     [ ! -d "$PLUGIN_DIR" ] || echo "plugins: all ran fine"

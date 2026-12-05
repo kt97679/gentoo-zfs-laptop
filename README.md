@@ -229,9 +229,9 @@ version) need pinning again.
     `sudo world-update`. It asks you to confirm Brave's signing key: compare the fingerprints with
     <https://brave.com/signing-keys/> before you say yes.
 24. **EiskaltDC++** (optional; the Qt 6 fork, as Gentoo has no EiskaltDC++ any more): in
-    `~/gentoo-zfs-laptop` run `sudo ./deploy --group eiskaltdcpp`, then `sudo world-update` - it writes
-    the package and builds it. Releases only by default; for previews put
-    `EISKALTDCPP_CHANNEL=pre` in `/etc/world-update.d/60-eiskaltdcpp.conf`. Your existing
+    `~/gentoo-zfs-laptop` run `sudo ./deploy --group eiskaltdcpp`, then `sudo world-update` - it
+    writes the package and builds it. Releases only by default; for previews put
+    `EISKALTDCPP_CHANNEL=pre` in your `local.conf` and deploy. Your existing
     `~/.config/eiskaltdc++` is read (and may be converted) - copy it first. The package carries a
     fix for quitting: as released, File > Quit with a hub connected left the program running
     invisibly (every later start then quit at once), and without one it crashed on the way out.
@@ -257,14 +257,16 @@ version) need pinning again.
 
 ## Living with it
 
-- **Updates:** `sudo world-update`. It syncs the package tree, snapshots the system (not the
-  homes: rolling back an update from ZFSBootMenu leaves your files alone), updates everything,
-  rebuilds ZFSBootMenu when the kernel or ZFS changed, removes old kernels and unneeded packages,
-  and reports: security advisories; any log over 50 MB in `/var/log` or the homes that nothing
-  trims; how big atop's history grows; whether every machine on a backup drive plugged in now was
-  backed up within a day ("backups:"); and whether the session's memory cap slowed it (see "What
-  else it sets up"). The package tree also syncs once a day by itself. Its log,
-  `/var/log/world-update.log`, starts afresh each month (or past 20 MB), the six before kept
+- **Updates:** `sudo world-update`. It syncs the package tree, snapshots the system (not the homes:
+  rolling back an update from ZFSBootMenu leaves your files alone), updates everything, rebuilds
+  ZFSBootMenu when the kernel or ZFS changed, removes old kernels and unneeded packages, and ends
+  with what wants a look: configuration files to merge, news, security advisories, any log over 50
+  MB in `/var/log` or the homes that nothing trims, how big atop's history grows, whether every
+  machine on a backup drive plugged in now was backed up within a day ("backups:"). That part is
+  `checkup`, which also runs on its own: `sudo checkup`. Last, whether the session's memory cap
+  slowed the update (see "What else it sets up"). Plugins (Brave's and EiskaltDC++'s, steps 23 and
+  24) live in `/usr/local/etc/world-update.d`. The package tree also syncs once a day by itself. Its
+  log, `/var/log/world-update.log`, starts afresh each month (or past 20 MB), the six before kept
   compressed; Portage's logs rotate too.
   After each daily sync and each `world-update`, the number of updates waiting is counted again
   (`sudo updates-count` counts now). byobu can show it as Ubuntu's byobu does - `12!`, or `12!!`
@@ -320,7 +322,7 @@ version) need pinning again.
   marks OLD a machine with no backup for over a day - its backups fail, or the drive was away;
   world-update's report says so too ("backups:"). `sudo backupctl --remove DIR` forgets one (its
   backups stay). Logs: `/var/log/backupctl.log` (the last run that found a drive), each
-  machine's in `/var/log/backup-script`.
+  machine's in `/var/log/backup-host`.
 - **Battery** (laptops with charge thresholds, such as ThinkPads): on a dock - any Thunderbolt
   device connected - it charges between 75 and 80 %, which is kinder to a battery that lives
   plugged in; anywhere else to 100 % (other limits: `local.conf`). `battery-limits status` shows
@@ -330,9 +332,10 @@ version) need pinning again.
   Laptops without charge thresholds are left alone.
 - **Wi-Fi hotspot** for your own devices, say in a hotel that lets one device in per sign-in:
   connect the laptop (the hotel's Wi-Fi and its sign-in page, or a cable), then
-  `sudo hotspot start`. The laptop stays connected and serves a WPA2 network of its own on the
-  same Wi-Fi card; it shows the name, the passphrase and a QR code for phones (`sudo hotspot qr`
-  again, `sudo hotspot status` for the devices connected, `sudo hotspot stop`). By default the name
+  `sudo wifi-hotspot start`. The laptop stays connected and serves a WPA2 network of its own on
+  the same Wi-Fi card; it shows the name, the passphrase and a QR code for phones (`sudo
+  wifi-hotspot qr` again, `sudo wifi-hotspot status` for the devices connected, `sudo wifi-hotspot
+  stop`). By default the name
   is `AndroidAP_` and four digits, like a stock Android phone's hotspot, and the passphrase is
   random - both made up once and kept; `HOTSPOT_SSID`, `HOTSPOT_PASSPHRASE`, the band and the
   channel are `local.conf` settings. From the hotspot, devices reach the internet and, of the

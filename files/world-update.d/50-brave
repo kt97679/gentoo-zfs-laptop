@@ -1,5 +1,5 @@
 #!/bin/bash
-# /etc/world-update.d/50-brave - world-update plugin: keeps the Brave browser
+# /usr/local/etc/world-update.d/50-brave - world-update plugin: keeps the Brave browser
 # (www-client/brave-bin) current from Brave's own signed APT repository, with no third-party
 # overlay. In the "before-update" stage (other stages: nothing to do) it:
 #   1. checks the repository's InRelease against a pinned keyring beside this plugin
@@ -13,11 +13,11 @@
 #      Manifest from that verified file (the previous ebuild is restored if anything fails);
 #   4. adds www-client/brave-bin to @world once, so the world update installs and updates it.
 # A repository version older than the local ebuild is refused (exit 2): never downgrade silently.
-# Install: sudo install -D -m 755 50-brave /etc/world-update.d/50-brave
+# Install: sudo ./deploy --group brave (from the checkout), then sudo world-update.
 set -Eeuo pipefail
 [ "${1:-}" = before-update ] || exit 0
 REPO_URL="${BRAVE_REPO_URL:-https://brave-browser-apt-release.s3.brave.com}"   # (tests point these
-KEYRING="${BRAVE_KEYRING:-/etc/world-update.d/brave-archive-keyring.gpg}"     #  at a stand-in)
+KEYRING="${BRAVE_KEYRING:-/usr/local/etc/world-update.d/brave-archive-keyring.gpg}"   #  at a stand-in)
 ATOM=www-client/brave-bin
 WORLD=/var/lib/portage/world
 
@@ -126,7 +126,7 @@ restore() { rm -rf "$pkgdir"; cp -a "$tmp/previous" "$pkgdir"; }
 rm -f "$pkgdir"/brave-bin-*.ebuild "$pkgdir/Manifest"
 new="$pkgdir/brave-bin-$pv.ebuild"
 cat > "$new" <<'EBUILD_EOF'
-# Written by /etc/world-update.d/50-brave from Brave's signed APT repository - do not edit:
+# Written by /usr/local/etc/world-update.d/50-brave from Brave's signed APT repository - do not edit:
 # the next world-update replaces it. Modelled on Gentoo's www-client/google-chrome.
 EAPI=8
 

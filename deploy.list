@@ -21,9 +21,10 @@ base     0755  /etc/shadow-maint/userdel-post.d/50-zfs-home                     
 base     0644  /etc/udev/rules.d/90-battery-limits.rules                        files/90-battery-limits.rules
 base     0755  /etc/cron.daily/portage-sync                                     files/portage-sync
 base     0755  /usr/local/sbin/updates-count                                    files/updates-count
+base     0755  /usr/local/sbin/checkup                                          files/checkup
 base     0755  /usr/local/bin/byobu-updates                                     files/byobu-updates
 base     0644  /etc/sysctl.d/50-arp-one-subnet.conf                             files/50-arp-one-subnet.conf
-base     0755  /usr/local/sbin/hotspot                                          files/hotspot
+base     0755  /usr/local/sbin/wifi-hotspot                                     files/wifi-hotspot
 base     0644  /etc/NetworkManager/conf.d/50-hotspot-unmanaged.conf             files/nm-hotspot-unmanaged.conf
 base     0644  /etc/ssh/sshd_config.d/10-keys-only.conf                         files/sshd-keys-only.conf
 base     0644  /etc/default/atop                                                files/atop.default
@@ -67,5 +68,5 @@ desktop  0440  /etc/sudoers.d/zz-session-memory-limit                          f
 tribler  0755  /usr/local/bin/tribler-tray                                      files/tribler-tray
 tribler  0644  /etc/xdg/autostart/tribler-tray.desktop                          files/tribler-tray.desktop
 tribler  0644  /etc/containers/storage.conf                                     files/containers-storage.conf
-brave    0755  /etc/world-update.d/50-brave                                     files/world-update.d/50-brave
-eiskaltdcpp 0755 /etc/world-update.d/60-eiskaltdcpp                            files/world-update.d/60-eiskaltdcpp
+brave    0755  /usr/local/etc/world-update.d/50-brave                         files/world-update.d/50-brave
+eiskaltdcpp 0755 /usr/local/etc/world-update.d/60-eiskaltdcpp                   files/world-update.d/60-eiskaltdcpp

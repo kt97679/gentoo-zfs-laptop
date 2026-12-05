@@ -40,7 +40,7 @@
 # other machine fails ("Host key verification failed", status 255) while this one's backups go on -
 # give root the keys you trust (README, Phase 5). A host that fails does not stop the others; a run
 # that finds the previous one still going ends at once. Logs: this run's in /var/log/backupctl.log
-# (with --log), each host's own in /var/log/backup-script. Exit status: 0 when every backup succeeded
+# (with --log), each host's own in /var/log/backup-host. Exit status: 0 when every backup succeeded
 # or no registered drive is mounted, 1 when one failed or a registered directory could not be used,
 # 2 for a wrong call.
 set -u

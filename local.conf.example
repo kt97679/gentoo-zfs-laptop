@@ -106,12 +106,13 @@
 # over MEMORY_HIGH in /etc/session-memory-limit.conf, the older place for this.
 #SESSION_MEMORY_HIGH=
 
-# --- Wi-Fi hotspot for your own devices (sudo hotspot start: /usr/local/sbin/hotspot) -------------
+# --- Wi-Fi hotspot for your own devices (sudo wifi-hotspot start: /usr/local/sbin/wifi-hotspot) ---
 # Shares the laptop's connection - a hotel's Wi-Fi after its sign-in page, or a cable - with your
 # phone and the family's over a WPA2 network of the laptop's own, while the laptop stays connected.
 # From the hotspot, devices reach the internet, and of the laptop only addresses, DNS and ping.
-# Takes effect: at the next "sudo hotspot start" (or "sudo hotspot restart" while it runs).
-# "sudo hotspot status" shows the name and passphrase in use; "sudo hotspot qr" a QR code for phones.
+# Takes effect: at the next "sudo wifi-hotspot start" (or "sudo wifi-hotspot restart" while it runs).
+# "sudo wifi-hotspot status" shows the name and passphrase in use; "sudo wifi-hotspot qr" a QR code
+# for phones.
 # The network's name (1-32 letters, digits, . _ -). Empty (the default): AndroidAP_ and four
 # digits, made up once and kept - the name stock Android phones give their own hotspot, so it
 # looks like one more phone among the many in a hotel. Spaces are not possible here.
@@ -144,6 +145,14 @@
 # for a directory below the drive's top, a colon and its path inside the drive (UUID:backups).
 # Empty (the default): none, no backups. A value that is not such a list: none, until it is fixed.
 #BACKUP_DRIVES=
+
+# --- EiskaltDC++ (a world-update plugin: sudo ./deploy --group eiskaltdcpp) ----------------------
+# EiskaltDC++ comes from its Qt 6 fork's release tags; "pre" follows its pre-releases too (newer,
+# less tried). Switching back to releases never downgrades: the newer pre-release stays until a
+# release passes it.
+# Takes effect: at the next world-update.
+# Which tags: release or pre.
+#EISKALTDCPP_CHANNEL=release
 
 # --- Not here ------------------------------------------------------------------------------------
 # Whole configuration files are still changed in files/ and deployed: the snapshot schedule

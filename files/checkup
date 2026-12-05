@@ -1,0 +1,74 @@
+#!/bin/bash
+# /usr/local/sbin/checkup - what on this machine wants a look: configuration files to merge,
+# unread news, security advisories that affect it, what is left to update (updates-count, if
+# installed: also the count byobu's status line shows), any log over 50 MB in /var/log or the
+# homes that nothing trims (logrotate's dated copies, NAME-YYYYMMDD[.gz], and atop's daily files
+# are skipped - logrotate and atop trim them), how big atop's history grows, and whether every
+# host on the backup drives plugged in now was backed up within a day (backupctl --check, if
+# installed). world-update runs it at its end; run it any time:  sudo checkup
+# Exit status: 0 when nothing wants a look, 1 when something does. Deployed by ./deploy (group base).
+set -u
+(( EUID == 0 )) || exec sudo -- "$0" "$@"
+export LC_ALL=C
+UPDATES_COUNT="${CHECKUP_UPDATES_COUNT:-/usr/local/sbin/updates-count}"   # (tests point these
+BACKUPCTL="${CHECKUP_BACKUPCTL:-/usr/local/sbin/backupctl}"               #  at stand-ins)
+look=0   # 1: something wants a look
+
+cfg="$(find /etc -name '._cfg[0-9][0-9][0-9][0-9]_*' 2>/dev/null | wc -l)"
+news="$(eselect news count new 2>/dev/null || echo 0)"
+echo "configuration files to merge: $cfg"
+[ "$cfg" = 0 ] || { echo "  merge them with: dispatch-conf"; look=1; }
+echo "unread news: $news"
+[ "$news" = 0 ] || { echo "  read them with: eselect news read"; look=1; }
+rc=0; affected="$(glsa-check --test all 2>/dev/null)" || rc=$?   # 0: none, 6: listed, else error
+case "$rc" in
+    0) echo "security advisories: none affect this system" ;;
+    6) echo "security advisories affecting this system (details: glsa-check --dump ID):"
+       while read -r id; do echo "  $id"; done <<<"$affected"; look=1 ;;
+    *) echo "security advisories: glsa-check failed (exit $rc) - run it by hand: glsa-check --test all"; look=1 ;;
+esac
+# What is left to update (after world-update: none, unless excluded or failed), and byobu's count with it
+[ ! -x "$UPDATES_COUNT" ] || "$UPDATES_COUNT" || true
+# A safety net for logs nothing trims (an application's own log, a desktop session of months):
+# every log file over 50 MB in /var/log and in the homes - not logrotate's dated copies, nor atop's.
+big="$( { find /var/log -xdev -regextype posix-extended -type f \
+              ! -regex '.*-[0-9]{8}(\.(gz|xz|zst|bz2|lz4))?' ! -regex '/var/log/atop/atop_[0-9]{8}' -size +50M || true
+          find /home -mindepth 2 -maxdepth 5 -type f \( -name '*.log' -o -name '*.log.*' \
+              -o -name '.xsession-errors*' \) -size +50M || true; } 2>/dev/null | sort)"
+if [ -z "$big" ]; then
+    echo "logs over 50 MB: none"
+else
+    echo "logs over 50 MB - nothing trims them; see whether they need rotation:"
+    while read -r f; do printf '  %s %s\n' "$(du -h --apparent-size "$f" | cut -f1)" "$f"; done <<<"$big"
+    look=1
+fi
+# atop trims its own logs after ATOP_DAYS (read here as atop.daily reads it), so what matters is
+# their size: the recent full days' average (today's file still grows) and that times the days
+# kept. Planned: about 13 MB a day (files/atop.default); much more means something starts
+# processes all the time - each one is a record in every sample (12-04: byobu's status bar at
+# its 1 s refresh, 140 a second, 300 MB a day).
+if [ -d /var/log/atop ]; then
+    # shellcheck disable=SC1091   # atop's settings, deployed with this script
+    atop_size="$(set +eu   # (a subshell: this stays inside)
+        . /etc/default/atop >/dev/null 2>&1
+        keep="${LOGGENERATIONS:-28}"; [[ "$keep" =~ ^[0-9]+$ ]] || keep=28
+        find /var/log/atop -maxdepth 1 -type f -regextype posix-extended -regex '.*/atop_[0-9]{8}' \
+            ! -name "atop_$(date +%Y%m%d)" -printf '%f %s\n' 2>/dev/null | sort | tail -n 7 |
+        awk -v keep="$keep" '
+            function sz(m) { return m >= 1024 ? sprintf("%.1f GB", m / 1024) : sprintf("%d MB", m) }
+            { s += $2; n++ }
+            END { if (!n) exit
+                  day = s / n / 1048576; all = day * keep
+                  printf "atop\047s logs: %s a day lately, about %s with the %d days atop keeps", sz(day), sz(all), keep
+                  if (all > 2048) printf " - more than planned (13 MB a day): see what starts so many processes (atopsar -P, clones/s), or lower ATOP_INTERVAL or ATOP_DAYS in local.conf"
+                  print "" }')"
+    [ -z "$atop_size" ] || echo "$atop_size"
+    case "$atop_size" in *"more than planned"*) look=1 ;; esac
+fi
+# A host whose backups fail says nothing anywhere else (12-04: four machines for six days - root's
+# known_hosts is empty on a new install); backupctl --check names each one over a day old.
+if [ -x "$BACKUPCTL" ]; then
+    backups="$("$BACKUPCTL" --check 2>&1)" || look=1   # (exit 1 when one is old)
+    echo "backups: ${backups//$'\n'/$'\n'  }"
+fi
+exit "$look"
