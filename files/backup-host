@@ -1,11 +1,13 @@
 #!/bin/bash
 #
-# /usr/local/sbin/backup-host [HOST] - snapshot backups of /home and /etc onto an external drive:
-# this machine's, or HOST's over SSH, into HOST's directory in BACKUP_ROOT, a backup directory
-# registered with backupctl --add (it holds backupctl's marker, .backupctl). backupctl --run runs
-# this for every host with backups on every registered drive that is plugged in, hourly; deployed
-# by ./deploy (group base). It was backup-script/backup.sh of github.com/kt97679/misc (9a3ae22,
-# 2026-11-30), which kept a copy on each drive and wrote beside itself; here BACKUP_ROOT must be set.
+# /usr/local/sbin/backup-host [HOST] - snapshot backups of /home, /etc and /usr/local/etc (the
+# sources) onto an external drive: this machine's, or HOST's over SSH, into HOST's directory in
+# BACKUP_ROOT, a backup directory registered with backupctl --add (it holds backupctl's marker,
+# .backupctl). backupctl --run runs this for every host with backups on every registered drive that
+# is plugged in, hourly; deployed by ./deploy (group base). It was backup-script/backup.sh of
+# github.com/kt97679/misc (9a3ae22, 2026-11-30), which kept a copy on each drive and wrote beside
+# itself; here BACKUP_ROOT must be set. A missing /home or /etc fails a run; /usr/local/etc, where
+# local scripts keep their settings (local.conf, world-update's plugins), is copied when it exists.
 #
 # How backups are made depends on the backup drive's filesystem:
 #   btrfs            rsync into a persistent staging subvolume (<host>/.staging),
@@ -17,12 +19,12 @@
 # On btrfs, backups that are plain directories (for example history copied over
 # from an ext4 drive) are still pruned, the slow way with rm -rf.
 #
-# When /home or /etc is on ZFS (local backups only), the run first takes a ZFS
-# snapshot of the datasets involved, all in one atomic command, copies from that
-# snapshot instead of the live files, and destroys it once the copy is done. Each
-# mount below /home and /etc is copied by its own rsync pass: from the snapshot if
+# When a source is on ZFS (local backups only), the run first takes a ZFS snapshot
+# of the datasets involved, all in one atomic command, copies from that snapshot
+# instead of the live files, and destroys it once the copy is done. Each source,
+# and each mount below one, is copied by its own rsync pass: from the snapshot if
 # it is a ZFS dataset, live otherwise. Without ZFS, /home and /etc are copied live
-# in a single rsync.
+# in a single rsync, and /usr/local/etc by a second one.
 #
 # With SANOID_SNAPSHOTS=1 in the host's .config, backups of this machine are made
 # from sanoid's snapshots instead (see that setting): each run copies, oldest
@@ -30,7 +32,7 @@
 # away gets the backups it missed.
 #
 # Before copying, the run checks that nothing which had files in the last backup
-# (/home, /etc, each copied tree, each home directory) is empty or missing now:
+# (each source, each copied tree, each home directory) is empty or missing now:
 # that usually means an unmounted or locked filesystem, and backing it up would
 # publish an empty copy. A run refuses then. To accept a real emptying once, create
 # <host>/.accept-empty-sources; it is removed after the next successful backup.
@@ -46,8 +48,10 @@
 #             as above, with a .complete marker whose epoch matches the name
 #   label     a backup's retention class from RETENTION (hourly, daily, ...)
 #   staging   where the next backup is assembled before it is published
-#   tree      a directory copied by one rsync pass (with ZFS, each mount below
-#             /home and /etc is a tree)
+#   source    a directory a backup holds, at its own path in it: /home, /etc,
+#             and /usr/local/etc when it exists (SOURCES, OPTIONAL_SOURCES)
+#   tree      a directory copied by one rsync pass (with ZFS, each source and
+#             each mount below one is a tree)
 #
 # A run, in order (the main part is at the end of this file):
 #   1. checks: lock, the backup drive is mounted where expected, configuration
@@ -131,7 +135,7 @@ ADOPT_UNMARKED_BACKUPS=1
 # datasets it copies from, one backup per moment, skipping those retention would
 # delete right away. It takes a snapshot of its own only when BACKUP_NOW=1 is set,
 # or when sanoid has made none for twice the shortest retention interval. Needs
-# /home or /etc on ZFS.
+# a source on ZFS.
 SANOID_SNAPSHOTS=0
 
 # --- Settings from the environment, needed before .config is read.
@@ -145,6 +149,12 @@ BACKUP_NOW=${BACKUP_NOW:-0}
 # Also read by verify_backup_mount: EXPECTED_MOUNT_POINT, the mount BACKUP_ROOT
 # must be on (by default BACKUP_ROOT itself), and EXPECTED_MOUNT_SOURCE, the
 # device that must be mounted there (not checked if unset).
+
+# --- What a backup holds (not settings): each source at its own path. A missing
+# source fails the run; an optional one is copied when it exists and is left out
+# of the backup when it doesn't.
+SOURCES=(/home /etc)
+OPTIONAL_SOURCES=(/usr/local/etc)
 
 # --- Names on the backup drive.
 BACKUP_ROOT_MARKER=.backupctl # in BACKUP_ROOT: written by backupctl --add, root's alone
@@ -754,20 +764,24 @@ zfs_snapshot_mount() {
     [[ ${MOUNT_FSTYPES[$1]} == zfs && ${MOUNT_SOURCES[$1]} == *@* ]] || [[ ${MOUNT_POINTS[$1]} == */.zfs/* ]]
 }
 
-# Works out what to copy from where. When any part of /home or /etc is on ZFS,
-# every mount below them becomes its own tree, read from the snapshot if it is a
-# ZFS dataset and live otherwise (TREE_PATHS, TREE_SOURCES, ZFS_DATASETS). Without
-# ZFS, and for remote hosts, all three stay empty and one plain rsync copies
-# /home and /etc.
+# Works out what to copy from where. When any part of a source is on ZFS, each
+# source and every mount below one becomes its own tree, read from the snapshot if
+# it is a ZFS dataset and live otherwise (TREE_PATHS, TREE_SOURCES, ZFS_DATASETS).
+# An optional source that isn't a directory here is no tree; copy_to_staging
+# copies it, or its absence, by a plain pass. Without ZFS, and for remote hosts,
+# all three stay empty and plain rsync passes copy the sources.
 plan_trees() {
     local top path index dataset rel
-    local -a paths=()
+    local -a tops=("${SOURCES[@]}") paths=()
     declare -A datasets_seen=()
 
     ZFS_DATASETS=() TREE_PATHS=() TREE_SOURCES=() TREE_DATASETS=()
     [[ $HOST == "$LOCAL_HOST" ]] || return 0
     read_mounts
-    for top in /home /etc; do
+    for top in "${OPTIONAL_SOURCES[@]}"; do
+        [[ -d $top && ! -L $top ]] && tops+=("$top")
+    done
+    for top in "${tops[@]}"; do
         paths+=("$top")
         for index in "${!MOUNT_POINTS[@]}"; do
             [[ ${MOUNT_POINTS[index]} == "$top"/* ]] || continue
@@ -806,7 +820,7 @@ print_trees() {
     local index
 
     ((${#ZFS_DATASETS[@]})) || return 0
-    echo "/home or /etc is on ZFS; copying from snapshot @$ZFS_SNAPSHOT_NAME"
+    echo "Sources on ZFS; copying from snapshot @$ZFS_SNAPSHOT_NAME"
     for index in "${!TREE_PATHS[@]}"; do
         echo "  ${TREE_PATHS[index]} <- ${TREE_SOURCES[index]}"
     done
@@ -823,7 +837,7 @@ dir_has_entries() {
     [[ -n $first ]]
 }
 
-# Where path $1 (somewhere under /home or /etc) is read from in this run.
+# Where path $1 (a source or somewhere in one) is read from in this run.
 source_path_of() {
     local path=$1 i
 
@@ -840,7 +854,7 @@ source_path_of() {
 # again in full instead of being shared with the older backups.
 check_sources_not_emptied() {
     local reference path accept=$HOST_DIR/$ACCEPT_EMPTY_FILE
-    local -a paths=(/home /etc "${TREE_PATHS[@]}") empty=()
+    local -a paths=("${SOURCES[@]}" "${OPTIONAL_SOURCES[@]}" "${TREE_PATHS[@]}") empty=()
 
     [[ $HOST == "$LOCAL_HOST" ]] || return 0
     reference=$(newest_backup) || return 0
@@ -1101,11 +1115,12 @@ rsync_pass() {
 }
 
 # Copies everything into staging: one rsync of /home and /etc (possibly from a
-# remote host), or one pass per tree with ZFS. Hardlink mode links unchanged
-# files to the newest backup.
+# remote host), or one pass per tree with ZFS, then one pass per optional source
+# that is no tree. Hardlink mode links unchanged files to the newest backup.
 copy_to_staging() {
-    local err=$1 previous='' remote_host='' pattern i j path child
-    local -a common_args exclude_args=() args
+    local err=$1 previous='' remote_host='' pattern i j path child parent
+    local -a common_args exclude_args=() remote_args=() args
+    declare -A is_tree=()
 
     # --modify-window=-1 compares timestamps to the nanosecond. By default rsync
     # compares whole seconds and skips a file rewritten at the same size within
@@ -1119,22 +1134,23 @@ copy_to_staging() {
     ((${#EXCLUDES[@]} == 0)) || exclude_args+=(--delete-excluded)
     on_btrfs || previous=$(newest_backup || :)
 
+    if [[ $HOST != "$LOCAL_HOST" ]]; then
+        [[ ${SUDO_USER:-} ]] || die "SUDO_USER is required for remote backup of $HOST"
+        remote_args=(-e "ssh -o BatchMode=yes -o ConnectTimeout=30")
+        remote_host="${SUDO_USER}@${HOST}:"
+    fi
+
     if ((${#TREE_PATHS[@]} == 0)); then
-        args=("${common_args[@]}" "${exclude_args[@]}")
-        if [[ $HOST != "$LOCAL_HOST" ]]; then
-            [[ ${SUDO_USER:-} ]] || die "SUDO_USER is required for remote backup of $HOST"
-            args+=(-e "ssh -o BatchMode=yes -o ConnectTimeout=30")
-            remote_host="${SUDO_USER}@${HOST}:"
-        fi
+        args=("${common_args[@]}" "${exclude_args[@]}" "${remote_args[@]}")
         [[ $previous ]] && args+=(--link-dest="$previous")
-        rsync_pass "$err" "${args[@]}" "${remote_host}/home" "${remote_host}/etc" "$STAGING/"
-        return
+        rsync_pass "$err" "${args[@]}" "${SOURCES[@]/#/$remote_host}" "$STAGING/" || return
     fi
 
     # One pass per tree. Trees mounted below this one are copied by their own
     # pass, so here their mount points are neither copied (H) nor deleted (P).
     for i in "${!TREE_PATHS[@]}"; do
         path=${TREE_PATHS[i]}
+        is_tree[$path]=1
         args=("${common_args[@]}")
         for j in "${!TREE_PATHS[@]}"; do
             [[ ${TREE_PATHS[j]} == "$path"/* ]] || continue
@@ -1143,7 +1159,20 @@ copy_to_staging() {
         done
         args+=("${exclude_args[@]}")
         [[ $previous ]] && args+=(--link-dest="$previous$path")
+        mkdir -p -- "$STAGING${path%/*}"
         rsync_pass "$err" "${args[@]}" "${TREE_SOURCES[i]}" "$STAGING$path/" || return
+    done
+
+    # The optional sources left: copied into their parent, without a trailing
+    # slash, so that one missing on the source deletes staging's old copy
+    # (--delete-missing-args) instead of failing the run.
+    for path in "${OPTIONAL_SOURCES[@]}"; do
+        [[ -z ${is_tree[$path]:-} ]] || continue
+        parent=${path%/*}
+        args=("${common_args[@]}" "${exclude_args[@]}" "${remote_args[@]}" --delete-missing-args)
+        [[ $previous && -d $previous$parent ]] && args+=(--link-dest="$previous$parent")
+        mkdir -p -- "$STAGING$parent"
+        rsync_pass "$err" "${args[@]}" "$remote_host$path" "$STAGING$parent/" || return
     done
 }
 
@@ -1340,7 +1369,7 @@ fi
 # backup, then one of the current state if asked for or if sanoid seems stalled.
 [[ $HOST == "$LOCAL_HOST" ]] || die "SANOID_SNAPSHOTS works only for this machine's own backups"
 plan_trees
-((${#ZFS_DATASETS[@]})) || die "SANOID_SNAPSHOTS needs /home or /etc on ZFS"
+((${#ZFS_DATASETS[@]})) || die "SANOID_SNAPSHOTS needs a source on ZFS (${SOURCES[*]} ${OPTIONAL_SOURCES[*]})"
 command -v zfs >/dev/null || die "zfs is required to back up from ZFS snapshots"
 list_sanoid_snapshots
 usable=''

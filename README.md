@@ -307,7 +307,8 @@ version) need pinning again.
   container storage are not snapshotted.
   Snapshots you take yourself (steps 14 and 26) are never pruned: they keep the space of what has
   changed since, until you remove them with `sudo zfs destroy -r gentoo@<name>`.
-- **Backups to USB drives**: `backupctl` keeps snapshot backups of `/home` and `/etc` - this
+- **Backups to USB drives**: `backupctl` keeps snapshot backups of `/home`, `/etc` and
+  `/usr/local/etc` (where `local.conf` lives; skipped on a machine without it) - this
   laptop's, and other machines' over SSH - in a backup directory on each of your drives
   (`backup-host` makes them; it began as backup-script of github.com/kt97679/misc). Register a
   directory once, with the drive unlocked (udisks mounts it at `/run/media/YOU/LABEL`; btrfs,
