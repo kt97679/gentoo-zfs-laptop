@@ -1,5 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """tribler-tray - panel indicator for Tribler running in a rootless Podman container.
+
+The system Python, not the first python3 in PATH: GTK's bindings (dev-python/pygobject) are
+installed for it only, and a pyenv or virtualenv python3 found first has none (12-05).
 
 Tribler runs headless in the container, with no access to your desktop session.
 This small indicator runs on the host and controls it:
