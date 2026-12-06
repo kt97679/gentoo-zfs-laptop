@@ -1,0 +1,5 @@
+#!/bin/sh
+# /etc/local.d/power-saving.start - at boot, the power-saving settings for the power source the
+# laptop starts on (on battery: platform profile low-power, CPU energy preference balance_power;
+# udev keeps them right when AC comes or goes). See /usr/local/sbin/power-saving.
+exec /usr/local/sbin/power-saving apply

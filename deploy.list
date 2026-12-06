@@ -14,11 +14,14 @@ base     0755  /etc/local.d/zram.start                                          
 base     0755  /etc/local.d/zram.stop                                           files/zram.stop
 base     0755  /etc/local.d/zswap.start                                         files/zswap.start
 base     0755  /etc/local.d/battery-limits.start                                files/battery-limits.start
+base     0755  /etc/local.d/power-saving.start                                  files/power-saving.start
 base     0755  /usr/local/sbin/battery-limits                                   files/battery-limits
+base     0755  /usr/local/sbin/power-saving                                     files/power-saving
 base     0755  /etc/shadow-maint/useradd-post.d/50-zfs-home                     files/zfs-home
 base     0755  /etc/shadow-maint/userdel-pre.d/50-zfs-home                      files/zfs-home
 base     0755  /etc/shadow-maint/userdel-post.d/50-zfs-home                     files/zfs-home
 base     0644  /etc/udev/rules.d/90-battery-limits.rules                        files/90-battery-limits.rules
+base     0644  /etc/udev/rules.d/90-power-saving.rules                          files/90-power-saving.rules
 base     0755  /etc/cron.daily/portage-sync                                     files/portage-sync
 base     0755  /usr/local/sbin/updates-count                                    files/updates-count
 base     0755  /usr/local/sbin/checkup                                          files/checkup

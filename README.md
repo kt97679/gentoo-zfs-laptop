@@ -393,9 +393,12 @@ So that nothing surprises you: Unity's dash is kept for starting applications - 
 photos or video lens and no extra scopes (and so neither Shotwell nor `locate`, which they pull in),
 Zeitgeist without its full-text index (about 130 MiB less), and no HUD (tapping Alt to search an
 application's menus); `unity-lens-meta`, `unity-settings`, `zeitgeist` and `unity` in
-`/etc/portage/package.use/unity` bring them back; compressed swap in RAM (zram) and no swap
-partition - under 16 GB of RAM instead an encrypted swap partition with zswap (its key is new at
-each boot, so there is no hibernation); the ZFS read cache capped (`ARC_MAX_GIB`); a soft memory cap
+`/etc/portage/package.use/unity` bring them back; on battery, the firmware's `low-power` profile
+and the CPU's power-saving energy preference (`balance_power`), back to balanced on AC: it took a
+quiet desktop from about 11-12 W to 7.5 W (`power-saving status` shows it, `POWER_SAVING=0` in
+`local.conf` turns it off); compressed swap in RAM (zram) and no swap partition - under 16 GB of
+RAM instead an encrypted swap partition with zswap (its key is new at each boot, so there is no
+hibernation); the ZFS read cache capped (`ARC_MAX_GIB`); a soft memory cap
 on each desktop session, 5/8 of RAM (systemd's `MemoryHigh` without systemd; `SESSION_MEMORY_HIGH`
 in `local.conf` changes it); network settings so that a dock's Ethernet and the Wi-Fi can be on the
 same network at once without NetworkManager dropping both addresses; a small helper that puts

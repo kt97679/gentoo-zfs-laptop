@@ -1,0 +1,4 @@
+# /etc/udev/rules.d/90-power-saving.rules (deployed by ./deploy): when AC comes or goes (the
+# Mains supply changes: the charger, a USB-C charger or the dock), power-saving sets the platform
+# profile and the CPU's energy preference for the new power source.
+SUBSYSTEM=="power_supply", ACTION=="change", ATTR{type}=="Mains", RUN+="/usr/local/sbin/power-saving udev"

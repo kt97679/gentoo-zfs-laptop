@@ -42,6 +42,16 @@
 # Away from the dock: charging stops at this (1-100); 100 is a full battery.
 #BATTERY_AWAY_END=100
 
+# --- Power saving on battery (/usr/local/sbin/power-saving) ----------------------------------------
+# On battery the firmware's platform profile is low-power and the CPU's energy preference
+# balance_power; on AC balanced and balance_performance. On a quiet desktop this cut the battery
+# draw from about 11-12 W to 7.5 W; the cost is somewhat slower bursts (starting a big program).
+# Takes effect: at once with "sudo power-saving"; it also runs at each boot and when AC comes or
+# goes. "power-saving status" shows the power source and the values in force. With 0 neither is
+# touched again (they stay as they are until the next reboot).
+# 1: switch with the power source; 0: leave both alone.
+#POWER_SAVING=1
+
 # --- Compressed swap in RAM (zram: /etc/local.d/zram.start) ---------------------------------------
 # With 16 GB of RAM or more, memory nobody has touched for a while is compressed into zram, in RAM,
 # instead of being written to a disk. (Under 16 GB the installer makes an encrypted swap partition

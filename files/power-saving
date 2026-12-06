@@ -1,0 +1,81 @@
+#!/bin/sh
+# /usr/local/sbin/power-saving - on battery, the power-saving side of the processor and the
+# firmware: the platform profile low-power (the firmware's power limits) and the CPU's energy
+# preference balance_power (amd-pstate's EPP); on AC, balanced and balance_performance - what the
+# firmware and the kernel start with. Measured on a P14s Gen 5 AMD with a quiet desktop (12-06):
+# about 11-12 W from the battery before, 7.5 W after (the processor and graphics 3-4 W down to
+# 2 W). The cost: somewhat slower bursts, such as starting a big program. Ubuntu's
+# power-profiles-daemon has the same profiles but stays at balanced unless you pick one.
+#   sudo power-saving          apply the rule for the power source now (run at boot by
+#                              /etc/local.d/power-saving.start, and by udev when AC comes or goes)
+#   power-saving status        the power source, the platform profile, the CPU's energy preference
+# POWER_SAVING=0 in local.conf of the checkout (then sudo ./deploy) leaves both alone. A machine
+# without a platform profile or without the energy preference (another cpufreq driver) gets what
+# it has; on such a machine nothing at all is changed.
+# local_setting NAME DEFAULT PATTERN - this machine's NAME from /usr/local/etc/local.conf
+# (local.conf in the checkout, installed by ./deploy; local.conf.example explains
+# every setting) when it is set and the whole value matches PATTERN, an extended regex; otherwise
+# DEFAULT, and a bad value is said on stderr. Every file that reads local.conf has this same copy.
+LOCAL_CONF="${LOCAL_CONF:-/usr/local/etc/local.conf}"   # (tests point it elsewhere)
+local_setting() {
+    _ls=""
+    [ ! -r "$LOCAL_CONF" ] || _ls="$(sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$LOCAL_CONF" | tail -n 1)"
+    if [ -z "$_ls" ]; then printf '%s\n' "$2"
+    elif printf '%s\n' "$_ls" | grep -Eqx -- "$3"; then printf '%s\n' "$_ls"
+    else echo "${0##*/}: $1=$_ls in $LOCAL_CONF is not valid - ${2:-the default} instead" >&2; printf '%s\n' "$2"; fi
+}
+SAVING=$(local_setting POWER_SAVING '1' '0|1')
+PS="${POWER_SAVING_PS:-/sys/class/power_supply}"          # (tests point these elsewhere)
+FW="${POWER_SAVING_FW:-/sys/firmware/acpi}"
+CPU="${POWER_SAVING_CPU:-/sys/devices/system/cpu}"
+
+on_ac() {   # a Mains supply online (USB-C chargers and the dock count on ThinkPads); without
+    found=""  # any Mains supply, a battery that is not discharging
+    for s in "$PS"/*; do
+        [ "$(cat "$s/type" 2>/dev/null)" = Mains ] || continue
+        found=1
+        [ "$(cat "$s/online" 2>/dev/null)" = 1 ] && return 0
+    done
+    [ -z "$found" ] || return 1
+    for b in "$PS"/BAT*; do
+        [ "$(cat "$b/status" 2>/dev/null)" = Discharging ] && return 1
+    done
+    return 0
+}
+set_profile() {   # set_profile NAME - if this machine offers it
+    [ -w "$FW/platform_profile" ] || return 0
+    if ! tr ' ' '\n' < "$FW/platform_profile_choices" 2>/dev/null | grep -qx -- "$1"; then
+        echo "power-saving: no platform profile $1 here ($(cat "$FW/platform_profile_choices" 2>/dev/null))" >&2
+        return 0
+    fi
+    [ "$(cat "$FW/platform_profile")" = "$1" ] || echo "$1" > "$FW/platform_profile"
+}
+set_epp() {   # set_epp VALUE - on every CPU that has an energy preference
+    for f in "$CPU"/cpu[0-9]*/cpufreq/energy_performance_preference; do
+        [ -w "$f" ] || continue
+        [ "$(cat "$f")" = "$1" ] && continue
+        echo "$1" > "$f" 2>/dev/null || { echo "power-saving: could not set ${f#"$CPU"/} to $1" >&2; return 0; }
+    done
+}
+show() {   # the profile and the energy preference in force
+    p="$(cat "$FW/platform_profile" 2>/dev/null)"
+    e="$(cat "$CPU"/cpu0/cpufreq/energy_performance_preference 2>/dev/null)"
+    echo "platform profile ${p:-(none here)}, CPU energy preference ${e:-(none here)}"
+}
+apply() {
+    if [ "$SAVING" = 0 ]; then echo "power saving off (POWER_SAVING=0 in local.conf): nothing changed"; return 0; fi
+    if on_ac; then set_profile balanced; set_epp balance_performance; what="on AC: $(show)"
+    else set_profile low-power; set_epp balance_power; what="on battery: $(show)"; fi
+    echo "$what"
+    logger -t power-saving "$what" 2>/dev/null || true
+}
+need_root() { [ "$(id -u)" = 0 ] || exec sudo -- "$0" "$@"; }
+
+case "${1:-apply}" in
+    apply)  need_root "$@"; apply ;;
+    udev)   apply ;;      # from /etc/udev/rules.d/90-power-saving.rules (as root)
+    status) if on_ac; then echo "power:   AC"; else echo "power:   battery"; fi
+            echo "now:     $(show)"
+            [ "$SAVING" = 1 ] || echo "power saving off (POWER_SAVING=0 in local.conf)" ;;
+    *)      echo "usage: power-saving [apply|status]" >&2; exit 2 ;;
+esac
