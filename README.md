@@ -405,7 +405,8 @@ Text Editor (step 21) and to the battery indicator (a plug on external power whe
 charging); the selected tab in GTK 3 programs such as MATE Terminal drawn orange with bold white
 text, as the Ubuntu themes barely mark it (GTK 3 has no system-wide stylesheet, so the installer
 adds one line to your `~/.config/gtk-3.0/gtk.css`, which imports `/usr/local/share/gtk3-tabs.css`;
-new accounts get it from `/etc/skel`; delete the line to go without); sudo through the `wheel` group
-with root locked; fwupd for firmware updates; a few admin tools (nmap, tcpdump, byobu, vim, git,
-tmux, htop) and btrfs-progs (mkfs.btrfs, btrfs scrub) for drives formatted with btrfs. The comments
-at the top of each script and of each file in `files/` explain the details.
+new accounts get it from `/etc/skel`; delete the line to go without); Android phones in "File
+transfer" mode (MTP) in the file manager, as on Ubuntu (gvfs built with `mtp`); sudo through the
+`wheel` group with root locked; fwupd for firmware updates; a few admin tools (nmap, tcpdump,
+byobu, vim, git, tmux, htop) and btrfs-progs (mkfs.btrfs, btrfs scrub) for drives formatted with
+btrfs. The comments at the top of each script and of each file in `files/` explain the details.

@@ -121,6 +121,8 @@ unity-base/unity -hud
 net-im/zoom pulseaudio
 # CUPS finds network printers through Avahi (DNS-SD); only used if printing is in the app list
 net-print/cups zeroconf
+# Android phones in "File transfer" mode (MTP) in the file manager, as on Ubuntu (pulls libmtp)
+gnome-base/gvfs mtp
 EOF
 conf package.license unity <<'EOF'
 x11-themes/ubuntu-unity-backgrounds CC-BY-NC-SA-4.0
