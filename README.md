@@ -266,8 +266,14 @@ version) need pinning again.
   ZFSBootMenu when the kernel or ZFS changed, removes old kernels and unneeded packages, and ends
   with what wants a look: configuration files to merge, news, security advisories, any log over 50
   MB in `/var/log` or the homes that nothing trims, how big atop's history grows, whether every
-  machine on a backup drive plugged in now was backed up within a day ("backups:"). That part is
-  `checkup`, which also runs on its own: `sudo checkup`. Last, whether the session's memory cap
+  machine on a backup drive plugged in now was backed up within a day ("backups:"), and what
+  needs a restart. "reboot needed" names the reason: a newer kernel than the running one, the ZFS
+  module older than its tools, or what is only read at boot - the C library, firmware and
+  microcode, init, elogind, D-Bus, udev - updated since boot; it also creates
+  `/run/reboot-required`, which byobu's status bar shows as Ubuntu's does. Services still running
+  replaced libraries are named for `sudo rc-service NAME restart`, programs for a restart or a new
+  login - no reboot needed for those. That part is `checkup`, which also runs on its own:
+  `sudo checkup`. Last, whether the session's memory cap
   slowed the update (see "What else it sets up"). Plugins (Brave's and EiskaltDC++'s, steps 23 and
   24) live in `/usr/local/etc/world-update.d`. The package tree also syncs once a day by itself. Its
   log, `/var/log/world-update.log`, starts afresh each month (or past 20 MB), the six before kept

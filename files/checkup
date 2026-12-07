@@ -5,13 +5,18 @@
 # homes that nothing trims (logrotate's dated copies, NAME-YYYYMMDD[.gz], and atop's daily files
 # are skipped - logrotate and atop trim them), how big atop's history grows, and whether every
 # host on the backup drives plugged in now was backed up within a day (backupctl --check, if
-# installed). world-update runs it at its end; run it any time:  sudo checkup
+# installed), and what needs a restart since the last updates: a reboot (a newer kernel, the ZFS
+# module behind its tools, the C library, firmware or init updated since boot - also written to
+# /run/reboot-required, which byobu's status bar shows, as on Ubuntu), services to restart and
+# programs still running replaced files. world-update runs it at its end; run it any time:
+# sudo checkup
 # Exit status: 0 when nothing wants a look, 1 when something does. Deployed by ./deploy (group base).
 set -u
 (( EUID == 0 )) || exec sudo -- "$0" "$@"
 export LC_ALL=C
 UPDATES_COUNT="${CHECKUP_UPDATES_COUNT:-/usr/local/sbin/updates-count}"   # (tests point these
-BACKUPCTL="${CHECKUP_BACKUPCTL:-/usr/local/sbin/backupctl}"               #  at stand-ins)
+BACKUPCTL="${CHECKUP_BACKUPCTL:-/usr/local/sbin/backupctl}"               #  at stand-ins; ROOT:
+ROOT="${CHECKUP_ROOT:-}"      # a stand-in for /proc, /boot, /lib/modules, emerge.log and /run)
 look=0   # 1: something wants a look
 
 cfg="$(find /etc -name '._cfg[0-9][0-9][0-9][0-9]_*' 2>/dev/null | wc -l)"
@@ -70,5 +75,62 @@ fi
 if [ -x "$BACKUPCTL" ]; then
     backups="$("$BACKUPCTL" --check 2>&1)" || look=1   # (exit 1 when one is old)
     echo "backups: ${backups//$'\n'/$'\n'  }"
+fi
+# What needs a restart: Gentoo, unlike Ubuntu, says nothing when an update takes effect only at
+# the next boot, and a running program keeps the old copy of a library replaced under it. A
+# reboot: the newest kernel (ZFSBootMenu boots it) is not the running one; the running kernel's
+# modules are gone; the loaded ZFS module is older than its tools; or packages that are only
+# read at boot - the C library, firmware and microcode, init, elogind, D-Bus, udev, ZFS - were
+# merged since boot (emerge.log). Without a reboot: services (OpenRC's cgroups name them) and
+# other programs that still map a deleted file from /usr or /lib - a library or program replaced
+# by an update: restart the service, the program, or log out and in.
+running="$(cat "$ROOT/proc/sys/kernel/osrelease" 2>/dev/null)"
+newest="$(for d in "$ROOT"/lib/modules/*; do v="${d##*/}"
+              if [ -e "$ROOT/boot/vmlinuz-$v" ]; then echo "$v"; fi; done | sort -V | tail -n1)"
+reasons=()
+if [ -n "$newest" ] && [ "$newest" != "$running" ] && \
+        [ "$(printf '%s\n' "$running" "$newest" | sort -V | tail -n1)" = "$newest" ]; then
+    reasons+=("kernel $newest is installed, $running is running")
+fi
+[ -z "$running" ] || [ -d "$ROOT/lib/modules/$running" ] || \
+    reasons+=("the running kernel's modules ($running) are gone: a newly plugged device may not work")
+zv="$(zfs version 2>/dev/null || true)"
+zfs_tools="$(sed -n 's/^zfs-\([0-9][0-9.]*[0-9]\).*/\1/p' <<<"$zv" | head -n1)"
+zfs_kmod="$(sed -n 's/^zfs-kmod-\([0-9][0-9.]*[0-9]\).*/\1/p' <<<"$zv" | head -n1)"
+[ -z "$zfs_tools" ] || [ -z "$zfs_kmod" ] || [ "$zfs_tools" = "$zfs_kmod" ] || \
+    reasons+=("the loaded ZFS module is $zfs_kmod, its tools are $zfs_tools")
+boot=$(( $(date +%s) - $(cut -d. -f1 "$ROOT/proc/uptime" 2>/dev/null || echo 0) ))
+since_boot="$(awk -v b="$boot" '$2 == ":::" && $3 == "completed" && $4 == "emerge" {
+                  t = $1; sub(/:$/, "", t); if (t + 0 >= b) print $8 }' "$ROOT/var/log/emerge.log" 2>/dev/null |
+    grep -E '^(sys-libs/glibc|sys-kernel/linux-firmware|sys-firmware/[^/]+|sys-apps/openrc|sys-auth/elogind|sys-apps/dbus|sys-apps/systemd-utils|sys-fs/zfs|sys-fs/zfs-kmod)-[0-9]' |
+    sort -u || true)"
+[ -z "$since_boot" ] || reasons+=("updated since boot, read only at boot: ${since_boot//$'\n'/, }")
+declare -A services=() programs=()
+while IFS= read -r m; do                       # each process mapping a deleted /usr or /lib file
+    pid="${m%/maps}"; pid="${pid##*/}"
+    cg="$(sed -n 's/^0:://p' "$ROOT/proc/$pid/cgroup" 2>/dev/null)"
+    comm="$(cat "$ROOT/proc/$pid/comm" 2>/dev/null)"
+    if [ "$pid" = 1 ]; then reasons+=("init still runs replaced files")
+    elif [[ "$cg" == /openrc.* ]]; then services["${cg#/openrc.}"]=1
+    elif [ -n "$comm" ]; then programs["$comm"]=1; fi
+done < <(grep -lE ' /(usr|lib|lib64|bin|sbin|opt)/[^ ]* \(deleted\)$' "$ROOT"/proc/[0-9]*/maps 2>/dev/null || true)
+flag="$ROOT/run/reboot-required"
+if ((${#reasons[@]})); then
+    echo "reboot needed:"
+    printf '  %s\n' "${reasons[@]}"
+    look=1
+    echo "*** System restart required ***" > "$flag" 2>/dev/null || true
+    { [ -z "$since_boot" ] || echo "$since_boot"; [ -z "$newest" ] || [ "$newest" = "$running" ] || echo "kernel $newest"
+    } > "$flag.pkgs" 2>/dev/null || true
+else
+    echo "reboot needed: no"
+    rm -f "$flag" "$flag.pkgs"
+fi
+if ((${#services[@]})); then
+    echo "services running replaced files (sudo rc-service NAME restart): $(printf '%s\n' "${!services[@]}" | sort | paste -sd' ')"
+    look=1
+fi
+if ((${#programs[@]})); then
+    echo "programs running replaced files (restart them, or log out and in): $(printf '%s\n' "${!programs[@]}" | sort | paste -sd' ')"
 fi
 exit "$look"
