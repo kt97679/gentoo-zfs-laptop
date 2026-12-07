@@ -7,7 +7,8 @@
 #      and with EISKALTDCPP_CHANNEL=pre also vX.Y.Z-pre.N; picks the newest;
 #   2. if that is newer than the local ebuild, or there is none: writes eiskaltdcpp-VERSION.ebuild
 #      (Direct Connect only: no BitTorrent, Lua, spellchecking, QML/JS or daemon; with build fixes,
-#      no connection traces on stderr, and a fix for quitting) and its Manifest
+#      no connection traces on stderr, and fixes for quitting: the hubs released first, every
+#      shutdown wait limited to 10 s, a minute at most in all) and its Manifest
 #      with `ebuild ... manifest`, which downloads the tag's tarball and records its checksums -
 #      trust on first download, as GitHub tarballs are not signed; the previous ebuild is restored
 #      if anything fails;
@@ -188,6 +189,36 @@ src_prepare() {
 		local c=dcpp/DCContext.cpp
 		[[ $(grep -c '^    Util::uninitialize();$' "${c}") == 1 ]] || die "not one Util::uninitialize() in ${c}"
 		sed -i '/^    Util::uninitialize();$/d' "${c}" || die
+	fi
+	# The core's shutdown waits with no time limit until every network socket has ended, every
+	# peer connection is gone and every transfer has stopped. A socket its owner never released
+	# (12-07: quit from the tray icon, no connection left open, one socket thread idle) kept
+	# the main thread in BufferedSocket::waitShutdown for ever, invisible after its window and tray
+	# icon were gone; started again, a second copy ran beside it. Each wait now gives up after
+	# 10 s, and the shutdown goes on - saving the queue, the users and the settings.
+	sed -i 's/^        while(sockets > 0)$/        for(int waited = 0; sockets > 0 \&\& waited < 100; ++waited) \/\/ 10 s at most/' \
+		dcpp/BufferedSocket.h || die
+	grep -q '^        for(int waited = 0; sockets > 0 && waited < 100; ++waited) // 10 s at most$' dcpp/BufferedSocket.h \
+		|| die "BufferedSocket::waitShutdown() not bounded"
+	local f
+	for f in Download Upload; do
+		sed -i "/^${f}Manager::~${f}Manager() {\$/,/^}\$/s/^    while(true) {\$/    for(int waited = 0; waited < 100; ++waited) { \/\/ 10 s at most/" \
+			"dcpp/${f}Manager.cpp" || die
+		[[ $(sed -n "/^${f}Manager::~${f}Manager() {\$/,/^}\$/p" "dcpp/${f}Manager.cpp" | grep -c 'for(int waited = 0; waited < 100; ++waited) {') == 1 ]] \
+			|| die "${f}Manager's destructor wait not bounded"
+	done
+	# And a last resort, should any other wait still hang: a minute after quitting, the program
+	# ends itself (after the bounded waits above, the queue and settings are saved by then).
+	local m=eiskaltdcpp-qt/src/main.cpp
+	[[ $(grep -c '^    ret = app\.exec();$' "${m}") == 1 ]] || die "not one app.exec() in ${m}"
+	sed -i '0,/^#include <string>$/s//#include <string>\n#include <thread>\n#include <chrono>\n#include <cstdio>/' "${m}" || die
+	sed -i '/^    ret = app\.exec();$/a\    std::thread([] { std::this_thread::sleep_for(std::chrono::seconds(60)); std::fputs("eiskaltdcpp-qt: still shutting down a minute after quitting - ending it\\n", stderr); _Exit(1); }).detach(); // never linger unseen after a quit' "${m}" || die
+	grep -q '^#include <thread>$' "${m}" && grep -q 'std::this_thread::sleep_for(std::chrono::seconds(60))' "${m}" \
+		|| die "no shutdown deadline in ${m}"
+	# 2.5.x: ConnectionManager::shutdown() polls for its connections (3.x waits differently)
+	if sed -n '/^void ConnectionManager::shutdown() {$/,/^}$/p' dcpp/ConnectionManager.cpp | grep -q '^    while(true) {$'; then
+		sed -i '/^void ConnectionManager::shutdown() {$/,/^}$/s/^    while(true) {$/    for(int waited = 0; waited < 200; ++waited) { \/\/ 10 s at most/' \
+			dcpp/ConnectionManager.cpp || die
 	fi
 	cmake_src_prepare
 }

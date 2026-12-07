@@ -236,9 +236,12 @@ version) need pinning again.
     `~/gentoo-zfs-laptop` run `sudo ./deploy --group eiskaltdcpp`, then `sudo world-update` - it
     writes the package and builds it. Releases only by default; for previews put
     `EISKALTDCPP_CHANNEL=pre` in your `local.conf` and deploy. Your existing
-    `~/.config/eiskaltdc++` is read (and may be converted) - copy it first. The package carries a
-    fix for quitting: as released, File > Quit with a hub connected left the program running
-    invisibly (every later start then quit at once), and without one it crashed on the way out.
+    `~/.config/eiskaltdc++` is read (and may be converted) - copy it first. The package carries
+    fixes for quitting: as released, File > Quit with a hub connected left the program running
+    invisibly (every later start then quit at once), and without one it crashed on the way out;
+    and a network connection it never released (seen when quitting from the tray icon) kept it
+    waiting for ever. Now each wait of its shutdown gives up after 10 seconds, and a minute after
+    quitting it ends itself whatever happens.
 25. **Backups to a USB drive** (if you keep them; see Living with it): with the drive unlocked,
     register its backup directory - `sudo backupctl --add /run/media/YOU/LABEL/backups`, or the
     drive's top if your backups are there already - and look at it with `backupctl --list`.
