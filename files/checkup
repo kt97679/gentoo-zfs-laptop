@@ -11,6 +11,8 @@
 # programs still running replaced files. world-update runs it at its end; run it any time:
 # sudo checkup
 # Exit status: 0 when nothing wants a look, 1 when something does. Deployed by ./deploy (group base).
+# checkup --services: only the names of the OpenRC services running replaced files, one a line
+# (world-update restarts those that are safe to restart).
 set -u
 (( EUID == 0 )) || exec sudo -- "$0" "$@"
 export LC_ALL=C
@@ -18,6 +20,21 @@ UPDATES_COUNT="${CHECKUP_UPDATES_COUNT:-/usr/local/sbin/updates-count}"   # (tes
 BACKUPCTL="${CHECKUP_BACKUPCTL:-/usr/local/sbin/backupctl}"               #  at stand-ins; ROOT:
 ROOT="${CHECKUP_ROOT:-}"      # a stand-in for /proc, /boot, /lib/modules, emerge.log and /run)
 look=0   # 1: something wants a look
+declare -A services=() programs=(); init_replaced=0
+replaced() {   # who still maps a deleted file from /usr or /lib (a library or program an update
+    local m pid cg comm   # replaced): init; OpenRC services (their cgroup names them); other programs
+    while IFS= read -r m; do
+        pid="${m%/maps}"; pid="${pid##*/}"
+        cg="$(sed -n 's/^0:://p' "$ROOT/proc/$pid/cgroup" 2>/dev/null)"
+        comm="$(cat "$ROOT/proc/$pid/comm" 2>/dev/null)"
+        if [ "$pid" = 1 ]; then init_replaced=1
+        elif [[ "$cg" == /openrc.* ]]; then services["${cg#/openrc.}"]=1
+        elif [ -n "$comm" ]; then programs["$comm"]=1; fi
+    done < <(grep -lE ' /(usr|lib|lib64|bin|sbin|opt)/[^ ]* \(deleted\)$' "$ROOT"/proc/[0-9]*/maps 2>/dev/null || true)
+}
+if [ "${1:-}" = --services ]; then
+    replaced; [ "${#services[@]}" = 0 ] || printf '%s\n' "${!services[@]}" | sort; exit 0
+fi
 
 cfg="$(find /etc -name '._cfg[0-9][0-9][0-9][0-9]_*' 2>/dev/null | wc -l)"
 news="$(eselect news count new 2>/dev/null || echo 0)"
@@ -105,15 +122,8 @@ since_boot="$(awk -v b="$boot" '$2 == ":::" && $3 == "completed" && $4 == "emerg
     grep -E '^(sys-libs/glibc|sys-kernel/linux-firmware|sys-firmware/[^/]+|sys-apps/openrc|sys-auth/elogind|sys-apps/dbus|sys-apps/systemd-utils|sys-fs/zfs|sys-fs/zfs-kmod)-[0-9]' |
     sort -u || true)"
 [ -z "$since_boot" ] || reasons+=("updated since boot, read only at boot: ${since_boot//$'\n'/, }")
-declare -A services=() programs=()
-while IFS= read -r m; do                       # each process mapping a deleted /usr or /lib file
-    pid="${m%/maps}"; pid="${pid##*/}"
-    cg="$(sed -n 's/^0:://p' "$ROOT/proc/$pid/cgroup" 2>/dev/null)"
-    comm="$(cat "$ROOT/proc/$pid/comm" 2>/dev/null)"
-    if [ "$pid" = 1 ]; then reasons+=("init still runs replaced files")
-    elif [[ "$cg" == /openrc.* ]]; then services["${cg#/openrc.}"]=1
-    elif [ -n "$comm" ]; then programs["$comm"]=1; fi
-done < <(grep -lE ' /(usr|lib|lib64|bin|sbin|opt)/[^ ]* \(deleted\)$' "$ROOT"/proc/[0-9]*/maps 2>/dev/null || true)
+replaced
+[ "$init_replaced" = 0 ] || reasons+=("init still runs replaced files")
 flag="$ROOT/run/reboot-required"
 if ((${#reasons[@]})); then
     echo "reboot needed:"

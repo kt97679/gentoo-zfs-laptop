@@ -25,7 +25,12 @@
 #      /boot files of kernels whose package is gone (the kernel package leaves them), old source
 #      files and old binary packages;
 #   9. runs the plugins' "after-update" stage;
-#  10. reports what on the machine wants a look - checkup's report (configuration files to merge,
+#  10. restarts the services still running files the update replaced (checkup --services) that
+#      are safe to restart - RESTART_SERVICES in local.conf; never dbus, elogind, udev or the
+#      display manager (that would end the desktop session it runs in); not sshd or cronie when
+#      OpenRC kills a stopped service's whole cgroup (rc_cgroup_cleanup), which would end SSH
+#      sessions and cron jobs. Others are named: a reboot, or sudo rc-service NAME restart;
+#  11. reports what on the machine wants a look - checkup's report (configuration files to merge,
 #      news, security advisories, what is left to update, logs nothing trims, atop's size,
 #      backups; checkup also runs on its own) - and this run's own: failed plugins, a pool key
 #      file found in step 7, and whether the run's cgroup - the desktop session's, from a
@@ -47,6 +52,21 @@ LOG=/var/log/world-update.log
 CHECKUP="${WORLD_UPDATE_CHECKUP:-/usr/local/sbin/checkup}"     # (tests point these at
 NET_CHECK="${WORLD_UPDATE_NET_CHECK:-/usr/local/sbin/net-check}" #  the checkout's or stand-ins)
 KEEP_SNAPSHOTS=5
+# local_setting NAME DEFAULT PATTERN - this machine's NAME from /usr/local/etc/local.conf
+# (local.conf in the checkout, installed by ./deploy; local.conf.example explains
+# every setting) when it is set and the whole value matches PATTERN, an extended regex; otherwise
+# DEFAULT, and a bad value is said on stderr. Every file that reads local.conf has this same copy.
+LOCAL_CONF="${LOCAL_CONF:-/usr/local/etc/local.conf}"   # (tests point it elsewhere)
+local_setting() {
+    _ls=""
+    [ ! -r "$LOCAL_CONF" ] || _ls="$(sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$LOCAL_CONF" | tail -n 1)"
+    if [ -z "$_ls" ]; then printf '%s\n' "$2"
+    elif printf '%s\n' "$_ls" | grep -Eqx -- "$3"; then printf '%s\n' "$_ls"
+    else echo "${0##*/}: $1=$_ls in $LOCAL_CONF is not valid - ${2:-the default} instead" >&2; printf '%s\n' "$2"; fi
+}
+RESTART_SERVICES="$(local_setting RESTART_SERVICES 'sshd,cronie,chronyd,sysklogd,zfs-zed,atop,boltd,cupsd,avahi-daemon' 'none|[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*')"
+NEVER_RESTART=" dbus elogind udev udev-trigger display-manager xdm "   # each would end the session
+RC_CONF="${WORLD_UPDATE_RC_CONF:-/etc/rc.conf}"   # (tests point it at a stand-in)
 exec > >(trap '' INT; exec tee -a "$LOG") 2>&1   # tee ignores Ctrl-C: the messages after it still show
 # The soft memory cap of the cgroup this run is in: its memory.events "high" counter (times the
 # cgroup went over memory.high) is read now and again in the report.
@@ -114,6 +134,27 @@ synced_overlays() {   # the repositories other than gentoo that sync (a sync-typ
         function done_() { if (r != "" && r != "gentoo" && r != "DEFAULT" && t && a) print r }
         /^\[/ { done_(); r = substr($0, 2, length($0) - 2); t = 0; a = 1 }
         /^sync-type *= *[^ ]/ { t = 1 } /^auto-sync *= *(no|false)/ { a = 0 } END { done_() }'
+}
+restarted=() restart_failed=()
+restart_services() {   # restart_services - those running replaced files that are safe to restart
+    local svc cleanup; local -a replaced=() held=()
+    mapfile -t replaced < <("$CHECKUP" --services 2>/dev/null || true)
+    [ "${#replaced[@]}" != 0 ] || { echo "none runs replaced files"; return 0; }
+    cleanup=""; [ ! -r "$RC_CONF" ] || cleanup="$(sed -n 's/^rc_cgroup_cleanup="\{0,1\}\([A-Za-z]*\).*/\1/p' "$RC_CONF" | tail -n 1)"
+    for svc in "${replaced[@]}"; do
+        if [[ "$NEVER_RESTART" == *" $svc "* ]]; then held+=("$svc (it would end the desktop session)")
+        elif [[ ",$RESTART_SERVICES," != *",$svc,"* ]]; then held+=("$svc (not in RESTART_SERVICES)")
+        elif [[ "$cleanup" == [Yy][Ee][Ss] ]] && { [ "$svc" = sshd ] || [ "$svc" = cronie ]; }; then
+            held+=("$svc (rc_cgroup_cleanup in $RC_CONF: a restart would end its sessions or jobs)")
+        elif rc-service --ifstarted "$svc" restart; then restarted+=("$svc")
+        else restart_failed+=("$svc"); fi
+    done
+    [ "${#restarted[@]}" = 0 ] || echo "restarted: ${restarted[*]} (what they started before - open SSH sessions, running cron jobs - keeps the old files until it ends)"
+    [ "${#restart_failed[@]}" = 0 ] || echo "FAILED to restart: ${restart_failed[*]} (above)"
+    if [ "${#held[@]}" != 0 ]; then
+        echo "not restarted - a reboot does it, or sudo rc-service NAME restart:"
+        printf '  %s\n' "${held[@]}"
+    fi
 }
 versions() {    # the installed versions a ZFSBootMenu rebuild depends on
     local a
@@ -251,6 +292,9 @@ eclean-pkg --deep
 run_plugins after-update
 trap - EXIT; settle_snapshot
 
+step "Restarting services that run replaced files"
+restart_services
+
 step "Things to look at"
 # The machine's own state - configuration files, news, advisories, what is left to update, big
 # logs, atop's size, backups - is checkup's (it runs on its own too); this run's own follows.
@@ -278,6 +322,7 @@ if [ -d /etc/world-update.d ]; then   # where plugins were until 12-04
     echo "/etc/world-update.d is no longer read - plugins live in $PLUGIN_DIR (deploy puts its own"
     echo "  there): move what is left (Brave's keyring), then remove it"
 fi
+[ "${#restart_failed[@]}" = 0 ] || echo "services that failed to restart: ${restart_failed[*]} (sudo rc-service NAME status)"
 if [ "${#failed_plugins[@]}" = 0 ]; then
     [ ! -d "$PLUGIN_DIR" ] || echo "plugins: all ran fine"
 else

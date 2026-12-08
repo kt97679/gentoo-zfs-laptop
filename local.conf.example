@@ -156,6 +156,18 @@
 # Empty (the default): none, no backups. A value that is not such a list: none, until it is fixed.
 #BACKUP_DRIVES=
 
+# --- Services world-update restarts (/usr/local/sbin/world-update) --------------------------------
+# A service keeps running the old copy of a library or program an update replaced until it is
+# restarted. At its end, world-update restarts those of these that do (checkup lists them) - for
+# a security fix in OpenSSL, sshd then runs the fixed copy without a reboot. Never dbus, elogind,
+# udev or the display manager, whatever this says: a restart would end the desktop session. The
+# others are named in world-update's report: a reboot, or sudo rc-service NAME restart. Left out
+# by default: NetworkManager and tor (connections drop), bluetooth (devices disconnect),
+# hostapd and dnsmasq (the hotspot's devices drop).
+# Takes effect: at the next world-update.
+# The services, separated by commas, or none.
+#RESTART_SERVICES=sshd,cronie,chronyd,sysklogd,zfs-zed,atop,boltd,cupsd,avahi-daemon
+
 # --- EiskaltDC++ (a world-update plugin: sudo ./deploy --group eiskaltdcpp) ----------------------
 # EiskaltDC++ comes from its Qt 6 fork's release tags; "pre" follows its pre-releases too (newer,
 # less tried). Switching back to releases never downgrades: the newer pre-release stays until a

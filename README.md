@@ -281,7 +281,13 @@ version) need pinning again.
   slowed the update (see "What else it sets up"). Plugins (Brave's and EiskaltDC++'s, steps 23 and
   24) live in `/usr/local/etc/world-update.d`. Before anything else it checks the network with
   `net-check` (see "On a network you do not control" below); when the network cannot be used it
-  says why and asks before going on without it. The package tree also syncs once a day by itself. Its
+  says why and asks before going on without it. At its end it restarts the services still running
+  a library or program an update replaced, if they are safe to restart - by default sshd, cron, the
+  clock, the system log, ZFS's event daemon, atop, boltd, printing and Avahi (`RESTART_SERVICES`
+  in `local.conf`); so a fix in OpenSSL reaches sshd without a reboot (Gentoo's sshd script checks
+  its configuration before it stops the running one, and open SSH sessions stay). Never D-Bus,
+  elogind, udev or the display manager, whose restart would end your desktop session: those, and
+  the rest, are named in the report (a reboot, or `sudo rc-service NAME restart`). The package tree also syncs once a day by itself. Its
   log, `/var/log/world-update.log`, starts afresh each month (or past 20 MB), the six before kept
   compressed; Portage's logs rotate too.
   After each daily sync and each `world-update`, the number of updates waiting is counted again
