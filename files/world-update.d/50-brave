@@ -25,7 +25,8 @@ die() { echo "brave: $*" >&2; exit 1; }
 trap 'echo "brave: unexpected failure in line $LINENO: $BASH_COMMAND" >&2' ERR
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export GNUPGHOME="$tmp/gnupg"; mkdir -m 700 "$GNUPGHOME"
-fetch() { wget -q -O "$2" "$REPO_URL/$1" || die "could not download $REPO_URL/$1"; }
+NET_TIMEOUT="${BRAVE_TIMEOUT:-60}"   # seconds a download may stall (wget's default: 900, retried 20 times)
+fetch() { wget -q --timeout="$NET_TIMEOUT" --tries=2 -O "$2" "$REPO_URL/$1" || die "could not download $REPO_URL/$1"; }
 matches() {   # matches FILE SHA256 SIZE
     [ "$(stat -c %s "$1")" = "$3" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]
 }

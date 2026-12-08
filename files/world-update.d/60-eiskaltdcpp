@@ -3,7 +3,7 @@
 # (https://github.com/Delitants/eiskaltdcpp) as net-p2p/eiskaltdcpp in the local repository.
 # Gentoo dropped the original EiskaltDC++ (2025) and Qt 5 (2026). In the "before-update" stage
 # (other stages: nothing to do) it:
-#   1. lists the fork's release tags with `git ls-remote` (no GitHub API, no rate limit): vX.Y.Z,
+#   1. lists the fork's release tags with `git ls-remote` (no GitHub API, no rate limit; a minute at most): vX.Y.Z,
 #      and with EISKALTDCPP_CHANNEL=pre also vX.Y.Z-pre.N; picks the newest;
 #   2. if that is newer than the local ebuild, or there is none: writes eiskaltdcpp-VERSION.ebuild
 #      (Direct Connect only: no BitTorrent, Lua, spellchecking, QML/JS or daemon; with build fixes,
@@ -39,6 +39,7 @@ CHANNEL="$(local_setting EISKALTDCPP_CHANNEL 'release' 'release|pre')"   # (the 
 REPO_URL="${EISKALTDCPP_REPO:-https://github.com/Delitants/eiskaltdcpp}"   #  point tests at stand-ins)
 WORLD="${EISKALTDCPP_WORLD:-/var/lib/portage/world}"
 USEFILE="${EISKALTDCPP_USEFILE:-/etc/portage/package.use/eiskaltdcpp}"
+NET_TIMEOUT="${EISKALTDCPP_TIMEOUT:-60}"   # seconds for the tag list (a stuck lookup held world-update 5 min)
 ATOM=net-p2p/eiskaltdcpp
 
 die() { echo "eiskaltdcpp: $*" >&2; exit 1; }
@@ -68,8 +69,9 @@ case "$CHANNEL" in
 esac
 
 # 1. The newest tag in the channel.
-git ls-remote --tags --refs "$REPO_URL" > "$tmp/tags" 2>"$tmp/git.err" \
-    || die "cannot list the fork's tags at $REPO_URL: $(tail -n1 "$tmp/git.err")"
+rc=0; timeout "$NET_TIMEOUT" git ls-remote --tags --refs "$REPO_URL" > "$tmp/tags" 2>"$tmp/git.err" || rc=$?
+[ "$rc" != 124 ] || die "no answer from $REPO_URL in $NET_TIMEOUT s - is the network up?"
+[ "$rc" = 0 ] || die "cannot list the fork's tags at $REPO_URL: $(tail -n1 "$tmp/git.err")"
 tag=""; pv=""
 while read -r _ ref; do
     t="${ref#refs/tags/}"
