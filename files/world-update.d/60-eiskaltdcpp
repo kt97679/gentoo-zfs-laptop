@@ -70,8 +70,8 @@ esac
 
 # 1. The newest tag in the channel.
 rc=0; timeout "$NET_TIMEOUT" git ls-remote --tags --refs "$REPO_URL" > "$tmp/tags" 2>"$tmp/git.err" || rc=$?
-[ "$rc" != 124 ] || die "no answer from $REPO_URL in $NET_TIMEOUT s - is the network up?"
-[ "$rc" = 0 ] || die "cannot list the fork's tags at $REPO_URL: $(tail -n1 "$tmp/git.err")"
+[ "$rc" != 124 ] || die "no answer from $REPO_URL in $NET_TIMEOUT s - net-check says what the network lets through"
+[ "$rc" = 0 ] || die "cannot list the fork's tags at $REPO_URL: $(tail -n1 "$tmp/git.err") - if it is the network, net-check says more"
 tag=""; pv=""
 while read -r _ ref; do
     t="${ref#refs/tags/}"

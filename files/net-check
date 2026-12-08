@@ -1,0 +1,216 @@
+#!/bin/bash
+# /usr/local/sbin/net-check - can this network be used to update the system, and if not, why. For
+# networks you do not control (hotels, cafés, managed apartment Wi-Fi), which may keep a sign-in
+# page in the way, lose or block DNS queries, intercept HTTPS or block rsync. Checks, in order:
+#   1. the connection: NetworkManager's state;
+#   2. names: the Gentoo mirror's name through the system's resolver (getent - emerge, wget and
+#      rsync use it). When that fails or takes over 2 s, each DNS server is asked directly: those
+#      in /etc/resolv.conf and those the network offers (DHCP) - which tells "this network answers
+#      only its own DNS server" from "no DNS at all" and "the first server is silent";
+#   3. a sign-in page (captive portal): a plain-HTTP request to NetworkManager's check address,
+#      http://nmcheck.gnome.org/check_network_status.txt (it only says "NetworkManager is
+#      online"), must get that text - not a redirect or another page;
+#   4. HTTPS to the Gentoo mirror with curl, which has its own resolver (c-ares; git uses it too):
+#      an untrusted certificate means the network intercepts HTTPS;
+#   5. rsync (port 873) to the host the Gentoo tree syncs from, when it syncs by rsync.
+# One line a check, then the verdict. Exit status: 0 usable; 3 usable, but rsync is blocked (the
+# Gentoo tree can come over HTTPS: world-update and the daily sync then use emerge-webrsync, a
+# signed snapshot); 1 not usable - the reason is above. Stops at the first check that fails.
+# Needs no root: net-check. Run first by world-update and by /etc/cron.daily/portage-sync.
+# Deployed by ./deploy (group base).
+set -u
+export LC_ALL=C
+RESOLV_CONF="${NET_CHECK_RESOLV_CONF:-/etc/resolv.conf}"   # (tests point these at stand-ins)
+DNS_PORT="${NET_CHECK_DNS_PORT:-53}"
+PORTAL_URL=http://nmcheck.gnome.org/check_network_status.txt
+PORTAL_TEXT="NetworkManager is online"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+
+say()   { printf '%-11s %s\n' "$1:" "$2"; }
+more()  { printf '%-11s %s\n' "" "$1"; }
+verdict() { echo "verdict:    $2"; exit "$1"; }
+ms_since() { echo $(( ($(date +%s%N) - $1) / 1000000 )); }
+secs() { awk -v m="$1" 'BEGIN { f = m < 10000 ? "%.1f s" : "%.0f s"; printf f, m / 1000 }'; }
+host_of() { local u="${1#*://}"; u="${u%%/*}"; echo "${u%%:*}"; }
+
+# The Gentoo mirror (the first of GENTOO_MIRRORS) and how the Gentoo tree syncs
+mirror="$(portageq envvar GENTOO_MIRRORS 2>/dev/null | awk '{print $1}')"
+mirror="$(host_of "${mirror:-https://distfiles.gentoo.org}")"
+read -r sync_type sync_uri < <(portageq repos_config / 2>/dev/null | awk '
+    /^\[/ { r = $0 } r == "[gentoo]" && /^sync-type *=/ { sub(/^[^=]*= */, ""); t = $0 }
+    r == "[gentoo]" && /^sync-uri *=/ { sub(/^[^=]*= */, ""); u = $0 } END { print t, u }')
+
+# The DNS servers to ask directly: resolv.conf's, then those the network offers (DHCP)
+dns_servers() {
+    awk '$1 == "nameserver" { print $2 " resolv.conf" }' "$RESOLV_CONF" 2>/dev/null
+    nmcli -t -f DHCP4 device show 2>/dev/null \
+        | sed -n 's/^DHCP4\.OPTION\[[0-9]*\]:domain_name_servers = //p' | tr ' ' '\n' \
+        | awk 'NF { print $1 " network" }'
+}
+# probe NAME SERVER... - ask each server for NAME's address over UDP, 3 s each; one line a server:
+# "SERVER ok MS" (an address), "SERVER nx MS" (no such name), "SERVER odd MS CODE", "SERVER silent",
+# "SERVER error MESSAGE"
+probe() {
+    python3 -I - "$DNS_PORT" "$@" <<'EOF'
+import random, socket, struct, sys, time
+port, name, servers = int(sys.argv[1]), sys.argv[2], sys.argv[3:]
+for server in servers:
+    qid = random.randrange(65536)
+    query = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0) + b"".join(
+        bytes([len(p)]) + p.encode() for p in name.rstrip(".").split(".")) + b"\0" + struct.pack(">HH", 1, 1)
+    s = socket.socket(socket.AF_INET6 if ":" in server else socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(3)
+    start = time.monotonic()
+    try:
+        s.sendto(query, (server, port))
+        while True:
+            data = s.recv(4096)
+            if len(data) >= 12 and struct.unpack(">H", data[:2])[0] == qid:
+                break
+        ms = int((time.monotonic() - start) * 1000)
+        rcode, answers = data[3] & 15, struct.unpack(">H", data[6:8])[0]
+        if rcode == 0 and answers:
+            print(server, "ok", ms)
+        elif rcode == 3:
+            print(server, "nx", ms)
+        else:
+            print(server, "odd", ms, rcode)
+    except socket.timeout:
+        print(server, "silent")
+    except OSError as e:
+        print(server, "error", e.strerror or e)
+    finally:
+        s.close()
+EOF
+}
+# explain_dns - ask every server directly and say what that means
+explain_dns() {
+    local list server how kind rest answering="" silent="" denied="" offered_ok="" first="" first_silent=0
+    local -a servers
+    list="$(dns_servers | awk '!seen[$1]++')"
+    [ -n "$list" ] || { more "no DNS server is set (resolv.conf is empty and the network offered none)"; return; }
+    mapfile -t servers < <(awk '{print $1}' <<<"$list")
+    while read -r server kind rest; do
+        if [ "$(awk -v s="$server" '$1 == s { print $2 }' <<<"$list")" = network ]; then
+            how="offered by the network"
+        else how="in resolv.conf"; fi
+        case "$kind" in
+            ok)     more "$server ($how): answers, in $rest ms"; answering+=" $server"
+                    [[ "$how" == offered* ]] && offered_ok="$server" ;;
+            nx)     more "$server ($how): answers that $mirror does not exist ($rest ms)"; denied+=" $server" ;;
+            odd)    more "$server ($how): answers without an address (DNS code ${rest#* }, ${rest%% *} ms)" ;;
+            silent) more "$server ($how): no answer in 3 s"; silent+=" $server" ;;
+            *)      more "$server ($how): $rest" ; silent+=" $server" ;;
+        esac
+        if [ -z "$first" ] && [[ "$how" == in* ]]; then
+            first="$server"; [ "$kind" != silent ] && [ "$kind" != error ] || first_silent=1
+        fi
+    done < <(probe "$mirror" "${servers[@]}")
+    if [ -n "$offered_ok" ] && ! awk -v s="$offered_ok" '$1 == "nameserver" && $2 == s { f = 1 } END { exit !f }' "$RESOLV_CONF" 2>/dev/null; then
+        more "-> this network answers its own DNS server ($offered_ok), which this machine does not"
+        more "   use: set the connection's DNS back to automatic (nm-connection-editor, IPv4"
+        more "   Settings), or add $offered_ok to it"
+    elif [ -z "$answering" ] && [ -n "$denied" ]; then
+        more "-> the servers say it does not exist: this network filters names (a sign-in page"
+        more "   first? open a browser)"
+    elif [ -z "$answering" ]; then
+        more "-> no DNS server answers: the network may want a sign-in first (open a browser), or"
+        more "   it is down"
+    elif [ "$first_silent" = 1 ]; then
+        more "-> the first server in resolv.conf ($first) does not answer, so every lookup waits"
+        more "   for it before asking the next"
+    elif [ -n "$silent" ]; then
+        more "-> some servers do not answer (${silent# }): lookups slow down when one is asked"
+    else
+        more "-> every server answers now: the network loses DNS queries now and then"
+    fi
+}
+
+# 1. The connection
+if command -v nmcli > /dev/null; then
+    state="$(nmcli -t -f STATE general 2>/dev/null)"
+    case "$state" in
+        connected*) say connection "ok (NetworkManager: $state)" ;;
+        *) say connection "PROBLEM - not connected (NetworkManager: ${state:-no answer})"
+           verdict 1 "not usable - connect to a network first" ;;
+    esac
+fi
+
+# 2. Names, through the system's resolver
+start="$(date +%s%N)"; rc=0
+timeout 10 getent ahostsv4 "$mirror" > /dev/null 2>&1 || rc=$?
+ms="$(ms_since "$start")"
+if [ "$rc" != 0 ]; then
+    [ "$rc" = 124 ] && why="no answer in 10 s" || why="no address"
+    say names "PROBLEM - $mirror does not resolve ($why; the system's resolver)"
+    explain_dns
+    verdict 1 "not usable - names do not resolve"
+elif [ "$ms" -gt 2000 ]; then
+    say names "slow - $mirror took $(secs "$ms") (the system's resolver; downloads still work)"
+    explain_dns
+else
+    say names "ok ($mirror in $ms ms)"
+fi
+
+command -v curl > /dev/null || { say HTTPS "not checked - curl is not installed"; verdict 0 "usable, as far as checked"; }
+
+# 3. A sign-in page (captive portal)
+rc=0; got="$(curl -sS --max-time 10 -o "$tmp/portal" -w '%{http_code} %{redirect_url}' "$PORTAL_URL" 2>"$tmp/err")" || rc=$?
+code="${got%% *}"; to="${got#* }"
+if [ "$rc" = 0 ] && [ "$code" = 200 ] && grep -qF "$PORTAL_TEXT" "$tmp/portal"; then
+    say sign-in "none in the way"
+elif [ "$rc" = 0 ]; then
+    if [ -n "$to" ]; then where="sends plain web pages to $(host_of "$to")"
+    else where="answers plain web pages itself (HTTP $code)"; fi
+    say sign-in "PROBLEM - a sign-in page is in the way: the network $where"
+    more "-> open any http:// page in a browser (e.g. http://neverssl.com), sign in or accept"
+    more "   the terms, then run this again"
+    verdict 1 "not usable until you sign in to the network"
+else
+    say sign-in "unknown - $(host_of "$PORTAL_URL") did not answer ($(sed 's/^curl: //' "$tmp/err" | head -n 1))"
+fi
+
+# 4. HTTPS (curl: its own resolver, c-ares)
+rc=0; got="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{time_namelookup}' "https://$mirror/" 2>"$tmp/err")" || rc=$?
+lookup="${got#* }"; lookup_ms="$(awk -v s="${lookup:-0}" 'BEGIN { printf "%d", s * 1000 }')"
+err="$(sed 's/^curl: //' "$tmp/err" | head -n 1)"
+case "$rc" in
+    0)  if [ "$lookup_ms" -gt 2000 ]; then
+            say HTTPS "ok, but slow to find $mirror: $(secs "$lookup_ms") (curl's and git's resolver)"
+        else say HTTPS "ok ($mirror)"; fi ;;
+    60|51|58|77|83|91)
+        say HTTPS "PROBLEM - $mirror's certificate is not trusted: the network intercepts HTTPS"
+        more "($err)"
+        more "-> a sign-in page or a filtering proxy; nothing can be downloaded safely through it"
+        verdict 1 "not usable - HTTPS is intercepted" ;;
+    28) if [ "$lookup_ms" = 0 ]; then
+            say HTTPS "PROBLEM - curl and git cannot find $mirror: their resolver (c-ares) got no answer in 20 s"
+            more "-> the system's resolver can (above); retry in a minute - this network loses DNS queries"
+        else
+            say HTTPS "PROBLEM - no answer from $mirror in 20 s (port 443)"
+        fi
+        verdict 1 "not usable - HTTPS does not get through" ;;
+    6)  say HTTPS "PROBLEM - curl and git cannot find $mirror (their resolver, c-ares: $err)"
+        verdict 1 "not usable - HTTPS does not get through" ;;
+    7)  say HTTPS "PROBLEM - $mirror cannot be reached on port 443: blocked or refused ($err)"
+        verdict 1 "not usable - HTTPS does not get through" ;;
+    35) say HTTPS "PROBLEM - the encrypted connection to $mirror failed: the network filters HTTPS"
+        more "($err)"
+        verdict 1 "not usable - HTTPS does not get through" ;;
+    *)  say HTTPS "PROBLEM - $mirror: $err (curl exit $rc)"
+        verdict 1 "not usable - HTTPS does not get through" ;;
+esac
+
+# 5. rsync, if the Gentoo tree syncs by rsync
+if [ "$sync_type" = rsync ]; then
+    shost="$(host_of "$sync_uri")"; sport="${sync_uri#*://}"; sport="${sport%%/*}"
+    [[ "$sport" == *:* ]] && sport="${sport##*:}" || sport=873
+    # shellcheck disable=SC2016   # $1 and $2 are the inner shell's
+    if timeout 10 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$shost" "$sport" 2>/dev/null; then
+        say rsync "ok ($shost, port $sport)"
+    else
+        say rsync "PROBLEM - $shost does not answer on port $sport: this network lets web traffic through only"
+        verdict 3 "usable, but not by rsync: the Gentoo tree comes over HTTPS (emerge-webrsync, a signed snapshot)"
+    fi
+fi
+verdict 0 "usable"

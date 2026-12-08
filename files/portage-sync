@@ -2,18 +2,37 @@
 # Sync the Gentoo tree and all overlays once a day (rsync, verified by Gentoo's signed
 # MetaManifest). Waits up to 5 minutes for the network, e.g. right after waking up. cronie's anacron
 # runs /etc/cron.daily once a day whenever the laptop is on (a fixed time would be missed asleep).
+# Then net-check, for networks you do not control: when the network cannot be used (a sign-in
+# page in the way, DNS lost, HTTPS intercepted), the sync is skipped and the log says why; when it
+# blocks rsync, the Gentoo tree comes over HTTPS (emerge-webrsync, a signed snapshot) and the other
+# repositories sync as usual.
 # After a good sync, updates-count works out what world-update would install now, for byobu's
 # status line (byobu-updates); it takes up to a minute. The last run's output is in
 # /var/log/portage-sync.log.
 LOG="${PORTAGE_SYNC_LOG:-/var/log/portage-sync.log}"                   # (tests point
 UPDATES_COUNT="${UPDATES_COUNT:-/usr/local/sbin/updates-count}"        #  these elsewhere)
+NET_CHECK="${NET_CHECK:-/usr/local/sbin/net-check}"
 if ! nm-online -q -t 300; then
     echo "$(date -Is) no network - sync skipped" > "$LOG"
     exit 0
 fi
+synced_overlays() {   # the repositories other than gentoo that sync (a sync-type, auto-sync not off)
+    portageq repos_config / 2>/dev/null | awk '
+        function done_() { if (r != "" && r != "gentoo" && r != "DEFAULT" && t && a) print r }
+        /^\[/ { done_(); r = substr($0, 2, length($0) - 2); t = 0; a = 1 }
+        /^sync-type *= *[^ ]/ { t = 1 } /^auto-sync *= *(no|false)/ { a = 0 } END { done_() }'
+}
 {
     echo "== $(date -Is)"
-    emerge --sync --quiet; rc=$?
+    net=0
+    if [ -x "$NET_CHECK" ]; then "$NET_CHECK"; net=$?; fi
+    case "$net" in
+        0)  emerge --sync --quiet; rc=$? ;;
+        3)  echo "== rsync is blocked here: the Gentoo tree over HTTPS (emerge-webrsync)"
+            emerge-webrsync --quiet; rc=$?
+            for r in $(synced_overlays); do emaint sync --repo "$r" || rc=1; done ;;
+        *)  echo "== the network cannot be used (above) - sync skipped"; rc=skipped ;;
+    esac
     echo "== exit status $rc"
     if [ "$rc" = 0 ] && [ -x "$UPDATES_COUNT" ]; then "$UPDATES_COUNT"; fi
 } > "$LOG" 2>&1

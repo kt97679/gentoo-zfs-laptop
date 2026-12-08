@@ -2,8 +2,11 @@
 # world-update [emerge options] - update a laptop installed by install-gentoo.sh (adapted from
 # kt97679/misc gentoo/oracle-cloud/world-update.sh; the VM's kernel build does not apply here:
 # the kernel is gentoo-kernel-bin and ZFSBootMenu boots it):
-#   1. on battery: asks first;
-#   2. syncs the repositories only if the Gentoo tree is older than a day (cron syncs daily);
+#   1. on battery: asks first; then checks the network (net-check: a sign-in page in the way, DNS
+#      lost or blocked, HTTPS intercepted, rsync blocked - for networks you do not control); when
+#      it cannot be used, says why and asks whether to go on without it;
+#   2. syncs the repositories only if the Gentoo tree is older than a day (cron syncs daily) - the
+#      Gentoo tree over HTTPS (emerge-webrsync, a signed snapshot) where the network blocks rsync;
 #   3. refreshes the always-from-source list (ehooks-from-source), if installed, then runs the
 #      plugins' "before-update" stage (see Plugins below);
 #   4. snapshots the root dataset (pre-update-DATE) - roll back from ZFSBootMenu if the update
@@ -41,7 +44,8 @@ set -Eeuo pipefail
 (( EUID == 0 )) || exec sudo -- "$0" "$@"
 
 LOG=/var/log/world-update.log
-CHECKUP="${WORLD_UPDATE_CHECKUP:-/usr/local/sbin/checkup}"   # (tests point it at the checkout's)
+CHECKUP="${WORLD_UPDATE_CHECKUP:-/usr/local/sbin/checkup}"     # (tests point these at
+NET_CHECK="${WORLD_UPDATE_NET_CHECK:-/usr/local/sbin/net-check}" #  the checkout's or stand-ins)
 KEEP_SNAPSHOTS=5
 exec > >(trap '' INT; exec tee -a "$LOG") 2>&1   # tee ignores Ctrl-C: the messages after it still show
 # The soft memory cap of the cgroup this run is in: its memory.events "high" counter (times the
@@ -105,6 +109,12 @@ newest_kernel() {   # newest kernel with both its modules and its image in /boot
         if [ -e "/boot/vmlinuz-$v" ]; then echo "$v"; fi
     done | sort -V | tail -n1
 }
+synced_overlays() {   # the repositories other than gentoo that sync (a sync-type, auto-sync not off)
+    portageq repos_config / 2>/dev/null | awk '
+        function done_() { if (r != "" && r != "gentoo" && r != "DEFAULT" && t && a) print r }
+        /^\[/ { done_(); r = substr($0, 2, length($0) - 2); t = 0; a = 1 }
+        /^sync-type *= *[^ ]/ { t = 1 } /^auto-sync *= *(no|false)/ { a = 0 } END { done_() }'
+}
 versions() {    # the installed versions a ZFSBootMenu rebuild depends on
     local a
     for a in virtual/dist-kernel sys-fs/zfs sys-fs/zfs-kmod; do portageq best_version / "$a" || true; done
@@ -115,9 +125,23 @@ if on_battery; then
     [[ "$a" == [yY]* ]] || { echo "Stopped: plug in and run world-update again."; exit 0; }
 fi
 
+step "Network"
+net=0   # net-check's verdict: 0 usable, 3 usable but not by rsync, else not usable
+if [ -x "$NET_CHECK" ]; then "$NET_CHECK" || net=$?; else echo "net-check is not installed - not checked"; fi
+if [ "$net" != 0 ] && [ "$net" != 3 ]; then
+    a=""; read -rp "The network cannot be used (above). Go on without it - only what needs no download? [y/N] " a || true
+    [[ "$a" == [yY]* ]] || { echo "Stopped: fix the network (net-check says what is wrong), then run world-update again."; exit 0; }
+fi
+
 step "Repositories"
 if gentoo_tree_fresh; then
     echo "Gentoo tree is less than 24 h old - not syncing"
+elif [ "$net" = 3 ]; then
+    echo "rsync is blocked here: the Gentoo tree comes over HTTPS (emerge-webrsync, a signed snapshot)"
+    emerge-webrsync --quiet
+    for r in $(synced_overlays); do emaint sync --repo "$r"; done
+elif [ "$net" != 0 ]; then
+    echo "not syncing: the network cannot be used"
 else
     emaint sync -a
 fi

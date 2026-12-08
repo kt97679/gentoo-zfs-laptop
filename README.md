@@ -279,7 +279,9 @@ version) need pinning again.
   login - no reboot needed for those. That part is `checkup`, which also runs on its own:
   `sudo checkup`. Last, whether the session's memory cap
   slowed the update (see "What else it sets up"). Plugins (Brave's and EiskaltDC++'s, steps 23 and
-  24) live in `/usr/local/etc/world-update.d`. The package tree also syncs once a day by itself. Its
+  24) live in `/usr/local/etc/world-update.d`. Before anything else it checks the network with
+  `net-check` (see "On a network you do not control" below); when the network cannot be used it
+  says why and asks before going on without it. The package tree also syncs once a day by itself. Its
   log, `/var/log/world-update.log`, starts afresh each month (or past 20 MB), the six before kept
   compressed; Portage's logs rotate too.
   After each daily sync and each `world-update`, the number of updates waiting is counted again
@@ -289,6 +291,18 @@ version) need pinning again.
   second with a few terminals open; every 10 seconds is plenty:
   `echo 'set -g status-interval 10' >> ~/.byobu/.tmux.conf` (`~/.config/byobu/` if that is where
   yours is).
+- **On a network you do not control** (a hotel, a café, managed apartment Wi-Fi): `net-check`
+  (no sudo needed) says whether the network can be used for updates, and if not, why: not
+  connected; names not resolving, with each DNS server asked directly - those this machine uses and
+  those the network offers, so it can tell "this network answers only its own DNS server" (with how
+  to switch back to it) from "no DNS at all" and "the first server is silent, so every lookup
+  waits"; a sign-in page in the way (open any `http://` page in a browser and sign in); HTTPS
+  intercepted (an untrusted certificate - nothing is downloaded through it); and rsync blocked, as
+  some networks let web traffic through only - then `world-update` and the daily sync fetch the
+  package tree over HTTPS instead (`emerge-webrsync`, a signed snapshot). Its sign-in check asks
+  `nmcheck.gnome.org` for one line of text, as NetworkManager's own check does on other systems.
+  The daily sync skips a network it cannot use and says why in `/var/log/portage-sync.log`; Brave's
+  and EiskaltDC++'s plugins give up after a minute without an answer instead of holding up the update.
 - **Never run `zpool upgrade`** until ZFSBootMenu has been rebuilt for the new ZFS
   (`sudo update-zbm`; `world-update` does it for you): an older ZFSBootMenu cannot open an
   upgraded pool, and the laptop would not boot.
