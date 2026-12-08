@@ -16,7 +16,8 @@
 #   4. adds net-p2p/eiskaltdcpp to @world once, so the world update installs and updates it.
 # Never downgrades: a newest tag older than the local ebuild (e.g. after switching the channel
 # back to releases) keeps the local one. Portage rebuilds it when its libraries change. When this
-# plugin's template changes, the local ebuild is refreshed in place (same version, no rebuild).
+# plugin's template changes, the ebuild gets the next revision (2.5.6 -> 2.5.6-r1, same source),
+# so the world update rebuilds it and a fix in the template reaches the program.
 # Setting: EISKALTDCPP_CHANNEL in local.conf - release (the default) or pre (local.conf.example).
 # Install: sudo ./deploy --group eiskaltdcpp (from the checkout), then sudo world-update.
 set -Eeuo pipefail
@@ -88,11 +89,14 @@ if [ -z "$repo" ]; then
     echo "created the local repository $repo"
 fi
 pkgdir="$repo/$ATOM"
-current=""
+current=""; rev=0; local_ebuild=""   # the local version, its revision (-rN) and its file
 for e in "$pkgdir"/eiskaltdcpp-*.ebuild; do
     [ -e "$e" ] || continue
-    v="${e##*/eiskaltdcpp-}"; v="${v%.ebuild}"
-    if [ -z "$current" ] || newer "$v" "$current"; then current="$v"; fi
+    v="${e##*/eiskaltdcpp-}"; v="${v%.ebuild}"; r=0
+    if [[ "$v" =~ ^(.+)-r([0-9]+)$ ]]; then v="${BASH_REMATCH[1]}"; r="${BASH_REMATCH[2]}"; fi
+    if [ -z "$current" ] || newer "$v" "$current" || { [ "$v" = "$current" ] && [ "$r" -gt "$rev" ]; }; then
+        current="$v"; rev="$r"; local_ebuild="$e"
+    fi
 done
 
 # 3. The Qt 6 parts the build needs (Portage would otherwise stop the whole world update).
@@ -232,14 +236,16 @@ src_configure() {
 	cmake_src_configure
 }
 EBUILD_EOF
-new="$pkgdir/eiskaltdcpp-$pv.ebuild"
-if [ "$current" = "$pv" ] && cmp -s "$tmp/ebuild" "$new"; then
-    echo "eiskaltdcpp $pv ($CHANNEL) is current"
+if [ "$current" = "$pv" ] && cmp -s "$tmp/ebuild" "$local_ebuild"; then
+    label="$pv"; [ "$rev" = 0 ] || label="$pv-r$rev"
+    echo "eiskaltdcpp $label ($CHANNEL) is current"
     ensure_world; exit 0
 fi
-if [ "$current" = "$pv" ]; then
-    what="refreshing $new (this plugin's template changed; used from its next build)"
+if [ "$current" = "$pv" ]; then   # a new revision: Portage rebuilds it in the world update
+    new="$pkgdir/eiskaltdcpp-$pv-r$((rev + 1)).ebuild"
+    what="writing $new, as this plugin's template changed - the world update rebuilds it"
 else
+    new="$pkgdir/eiskaltdcpp-$pv.ebuild"
     what="writing $new and its Manifest (downloads the source)"
 fi
 mkdir -p "$pkgdir"; cp -a "$pkgdir" "$tmp/previous"

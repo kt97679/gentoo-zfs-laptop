@@ -234,7 +234,8 @@ version) need pinning again.
     <https://brave.com/signing-keys/> before you say yes.
 24. **EiskaltDC++** (optional; the Qt 6 fork, as Gentoo has no EiskaltDC++ any more): in
     `~/gentoo-zfs-laptop` run `sudo ./deploy --group eiskaltdcpp`, then `sudo world-update` - it
-    writes the package and builds it. Releases only by default; for previews put
+    writes the package and builds it, and rebuilds it whenever a newer checkout changes how it is
+    built (a new revision, e.g. 2.5.6-r1). Releases only by default; for previews put
     `EISKALTDCPP_CHANNEL=pre` in your `local.conf` and deploy. Your existing
     `~/.config/eiskaltdc++` is read (and may be converted) - copy it first. The package carries
     fixes for quitting: as released, File > Quit with a hub connected left the program running
