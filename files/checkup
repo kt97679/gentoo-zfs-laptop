@@ -39,20 +39,22 @@ owner_of() {   # owner_of PID - the user the process runs as (its name, else "ui
     [ -n "$uid" ] || { echo "?"; return; }
     getent passwd "$uid" | cut -d: -f1 | grep . || echo "uid $uid"
 }
-helper_of() {  # helper_of PID - a helper a session's D-Bus started when needed (a program from
-    local p="$1" up exe     # /usr/libexec or /usr/lib*, its parent dbus-daemon): it, or the one
-    for _ in 1 2; do         # that started PID (gvfsd for gvfsd-trash); nothing, status 1, if not
-        up="$(awk '/^PPid:/ { print $2; exit }' "$ROOT/proc/$p/status" 2>/dev/null)"
-        [ -n "$up" ] && [ "$up" != 0 ] || return 1
-        case "$(cat "$ROOT/proc/$up/comm" 2>/dev/null)" in
-            dbus-daemon|dbus-broker)
-                exe="$(exe_of "$p")"
-                [[ "$exe" == /usr/libexec/* || "$exe" == /usr/lib/* || "$exe" == /usr/lib64/* ]] || return 1
-                name_of "$p" "$(cat "$ROOT/proc/$p/comm" 2>/dev/null)"; return 0 ;;
-        esac
-        p="$up"
-    done
-    return 1
+# The programs a desktop session's D-Bus starts when needed: the Exec= of its service files.
+# (Their parent is not dbus-daemon: started, they belong to init - 12-08 on a Unity session.)
+activatable="$(cat "$ROOT"/usr/share/dbus-1/services/*.service "$ROOT"/usr/local/share/dbus-1/services/*.service \
+    2>/dev/null | sed -n 's/^Exec=\([^[:space:]]*\).*/\1/p' | sort -u)"
+is_helper() {  # is_helper PID - its program is one D-Bus starts when needed, from /usr/libexec or
+    local exe   # /usr/lib* (a helper, not an app such as gnome-text-editor from /usr/bin)
+    exe="$(exe_of "$1")"
+    [[ "$exe" == /usr/libexec/* || "$exe" == /usr/lib/* || "$exe" == /usr/lib64/* ]] &&
+        grep -qxF -- "$exe" <<<"$activatable"
+}
+helper_of() {  # helper_of PID - the D-Bus helper PID is, or the one that started it (gvfsd for
+    local up    # gvfsd-trash): its name; nothing, status 1, if neither
+    if is_helper "$1"; then name_of "$1" "$(cat "$ROOT/proc/$1/comm" 2>/dev/null)"; return 0; fi
+    up="$(awk '/^PPid:/ { print $2; exit }' "$ROOT/proc/$1/status" 2>/dev/null)"
+    [ -n "$up" ] && [ "$up" -gt 1 ] && is_helper "$up" || return 1
+    name_of "$up" "$(cat "$ROOT/proc/$up/comm" 2>/dev/null)"
 }
 replaced() {   # who still maps a deleted file from /usr or /lib (a library or program an update
     local m pid cg comm user name   # replaced): init; OpenRC services (their cgroup names them,
@@ -141,8 +143,9 @@ fi
 # /lib - a library or program an update replaced: services (OpenRC's cgroups name them; world-
 # update restarts the safe ones first) - restart them; daemons D-Bus started when needed (in its
 # cgroup, but not D-Bus itself) - stop them, D-Bus starts them again on next use; by user, the
-# helpers their session's D-Bus started the same way (gvfsd, dconf-service; a program from
-# /usr/libexec or /usr/lib, not an app from /usr/bin) and the other programs - restart them, or
+# helpers a session's D-Bus starts the same way (gvfsd, dconf-service: named in a service file of
+# /usr/share/dbus-1/services, from /usr/libexec or /usr/lib - not an app from /usr/bin) and the
+# other programs - restart them, or
 # log out and in, which restarts a desktop session's programs. A user's own OpenRC services
 # (user.NAME, pam_openrc) count among that user's programs.
 running="$(cat "$ROOT/proc/sys/kernel/osrelease" 2>/dev/null)"
