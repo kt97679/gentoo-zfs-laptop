@@ -276,9 +276,10 @@ version) need pinning again.
   microcode, init, elogind, D-Bus, udev - updated since boot; it also creates
   `/run/reboot-required`, which byobu's status bar shows as Ubuntu's does. Services still running
   replaced libraries are named for `sudo rc-service NAME restart` (those it could not restart
-  itself, see below); daemons D-Bus starts when needed (udisks, upower) for stopping, so that D-Bus
-  starts the new copy; other programs by user, by their full names, for a restart - logging out
-  and in restarts a desktop session's. No reboot needed for those. That part is `checkup`, which
+  itself, see below); daemons D-Bus starts when needed (udisks, upower), and per user the helpers
+  a desktop session's D-Bus starts the same way (gvfsd, dconf-service), for stopping, so that D-Bus
+  starts the new copy; other programs by user, by their program's name (firefox-bin, not
+  "Isolated Web Co"), for a restart - logging out and in restarts a desktop session's. No reboot needed for those. That part is `checkup`, which
   also runs on its own:
   `sudo checkup`. Last, whether the session's memory cap
   slowed the update (see "What else it sets up"). Plugins (Brave's and EiskaltDC++'s, steps 23 and
