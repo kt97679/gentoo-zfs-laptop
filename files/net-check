@@ -12,7 +12,7 @@
 #      online"), must get that text - not a redirect or another page;
 #   4. HTTPS to the Gentoo mirror with curl: an untrusted certificate means the network intercepts
 #      HTTPS. When curl resolves names itself (c-ares - git too, through libcurl) and is slow or
-#      stuck where the system's resolver was quick, says how to build curl without it;
+#      stuck where the system's resolver was quick, says that this network serves c-ares slowly;
 #   5. rsync (port 873) to the host the Gentoo tree syncs from, when it syncs by rsync.
 # One line a check, then the verdict. Exit status: 0 usable; 3 usable, but rsync is blocked (the
 # Gentoo tree can come over HTTPS: world-update and the daily sync then use emerge-webrsync, a
@@ -132,9 +132,7 @@ ares_hint() {
     curl -V 2>/dev/null | head -n 1 | grep -q 'c-ares' || return 1
     [ "${names_ms:-0}" -le 2000 ] || return 1
     more "-> the system's resolver found it in $names_ms ms (above); curl and git use their own,"
-    more "   c-ares, which this network serves badly. Built without it they use the system's:"
-    more "   net-misc/curl -adns -httpsrr -http3 -quic in /etc/portage/package.use, then"
-    more "   sudo emerge --oneshot --newuse net-misc/curl"
+    more "   c-ares, which this network serves slowly: they work here, only slower"
 }
 
 # 1. The connection
