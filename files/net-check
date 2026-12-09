@@ -133,7 +133,7 @@ ares_hint() {
     [ "${names_ms:-0}" -le 2000 ] || return 1
     more "-> the system's resolver found it in $names_ms ms (above); curl and git use their own,"
     more "   c-ares, which this network serves badly. Built without it they use the system's:"
-    more "   net-misc/curl -adns -httpsrr in /etc/portage/package.use, then"
+    more "   net-misc/curl -adns -httpsrr -http3 -quic in /etc/portage/package.use, then"
     more "   sudo emerge --oneshot --newuse net-misc/curl"
 }
 

@@ -312,7 +312,8 @@ version) need pinning again.
   package tree over HTTPS instead (`emerge-webrsync`, a signed snapshot). Its sign-in check asks
   `nmcheck.gnome.org` for one line of text, as NetworkManager's own check does on other systems.
   curl - and git, through it - is built to ask the system's resolver like every other program
-  (`net-misc/curl -adns`): Gentoo's default, its own resolver c-ares, took seconds a lookup on one
+  (`net-misc/curl -adns`, and so without HTTP/3, which needs c-ares): Gentoo's default, its own
+  resolver c-ares, took seconds a lookup on one
   such network and once hung for minutes where the system's took milliseconds; `net-check` says
   so when it sees that.
   The daily sync skips a network it cannot use and says why in `/var/log/portage-sync.log`; Brave's
