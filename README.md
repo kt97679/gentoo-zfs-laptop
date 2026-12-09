@@ -275,8 +275,11 @@ version) need pinning again.
   module older than its tools, or what is only read at boot - the C library, firmware and
   microcode, init, elogind, D-Bus, udev - updated since boot; it also creates
   `/run/reboot-required`, which byobu's status bar shows as Ubuntu's does. Services still running
-  replaced libraries are named for `sudo rc-service NAME restart`, programs for a restart or a new
-  login - no reboot needed for those. That part is `checkup`, which also runs on its own:
+  replaced libraries are named for `sudo rc-service NAME restart` (those it could not restart
+  itself, see below); daemons D-Bus starts when needed (udisks, upower) for stopping, so that D-Bus
+  starts the new copy; other programs by user, by their full names, for a restart - logging out
+  and in restarts a desktop session's. No reboot needed for those. That part is `checkup`, which
+  also runs on its own:
   `sudo checkup`. Last, whether the session's memory cap
   slowed the update (see "What else it sets up"). Plugins (Brave's and EiskaltDC++'s, steps 23 and
   24) live in `/usr/local/etc/world-update.d`. Before anything else it checks the network with
