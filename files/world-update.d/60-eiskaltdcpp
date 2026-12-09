@@ -3,7 +3,8 @@
 # (https://github.com/Delitants/eiskaltdcpp) as net-p2p/eiskaltdcpp in the local repository.
 # Gentoo dropped the original EiskaltDC++ (2025) and Qt 5 (2026). In the "before-update" stage
 # (other stages: nothing to do) it:
-#   1. lists the fork's release tags with `git ls-remote` (no GitHub API, no rate limit; a minute at most): vX.Y.Z,
+#   1. lists the fork's release tags with `git ls-remote` (no GitHub API, no rate limit; a minute at most;
+#      github.com's address from the system's resolver, see below): vX.Y.Z,
 #      and with EISKALTDCPP_CHANNEL=pre also vX.Y.Z-pre.N; picks the newest;
 #   2. if that is newer than the local ebuild, or there is none: writes eiskaltdcpp-VERSION.ebuild
 #      (Direct Connect only: no BitTorrent, Lua, spellchecking, QML/JS or daemon; with build fixes,
@@ -68,8 +69,17 @@ case "$CHANNEL" in
     *) die "EISKALTDCPP_CHANNEL must be release or pre, not '$CHANNEL'" ;;
 esac
 
-# 1. The newest tag in the channel.
-rc=0; timeout "$NET_TIMEOUT" git ls-remote --tags --refs "$REPO_URL" > "$tmp/tags" 2>"$tmp/git.err" || rc=$?
+# 1. The newest tag in the channel. git finds an https host through curl's own resolver (c-ares),
+# which a network can serve so badly that the lookup never ends (12-08, a managed Wi-Fi: a minute
+# and more, while the system's resolver answered in milliseconds) - so git gets the system's
+# answer (http.curloptResolve, every IPv4 address); without one, git looks it up itself.
+resolve=()
+if [[ "$REPO_URL" =~ ^https://([^/:@]+)(:([0-9]+))?/ ]]; then
+    host="${BASH_REMATCH[1]}"; port="${BASH_REMATCH[3]:-443}"
+    addrs="$(timeout 10 getent ahostsv4 "$host" 2>/dev/null | awk '!seen[$1]++ { print $1 }' | paste -sd, || true)"
+    [ -z "$addrs" ] || resolve=(-c "http.curloptResolve=$host:$port:$addrs")
+fi
+rc=0; timeout "$NET_TIMEOUT" git "${resolve[@]}" ls-remote --tags --refs "$REPO_URL" > "$tmp/tags" 2>"$tmp/git.err" || rc=$?
 [ "$rc" != 124 ] || die "no answer from $REPO_URL in $NET_TIMEOUT s - net-check says what the network lets through"
 [ "$rc" = 0 ] || die "cannot list the fork's tags at $REPO_URL: $(tail -n1 "$tmp/git.err") - if it is the network, net-check says more"
 tag=""; pv=""
