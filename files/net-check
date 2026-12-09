@@ -10,8 +10,9 @@
 #   3. a sign-in page (captive portal): a plain-HTTP request to NetworkManager's check address,
 #      http://nmcheck.gnome.org/check_network_status.txt (it only says "NetworkManager is
 #      online"), must get that text - not a redirect or another page;
-#   4. HTTPS to the Gentoo mirror with curl, which has its own resolver (c-ares; git uses it too):
-#      an untrusted certificate means the network intercepts HTTPS;
+#   4. HTTPS to the Gentoo mirror with curl: an untrusted certificate means the network intercepts
+#      HTTPS. When curl resolves names itself (c-ares - git too, through libcurl) and is slow or
+#      stuck where the system's resolver was quick, says how to build curl without it;
 #   5. rsync (port 873) to the host the Gentoo tree syncs from, when it syncs by rsync.
 # One line a check, then the verdict. Exit status: 0 usable; 3 usable, but rsync is blocked (the
 # Gentoo tree can come over HTTPS: world-update and the daily sync then use emerge-webrsync, a
@@ -126,6 +127,16 @@ explain_dns() {
     fi
 }
 
+# ares_hint - when curl resolves names itself (c-ares) and the system's resolver was quick: say so
+ares_hint() {
+    curl -V 2>/dev/null | head -n 1 | grep -q 'c-ares' || return 1
+    [ "${names_ms:-0}" -le 2000 ] || return 1
+    more "-> the system's resolver found it in $names_ms ms (above); curl and git use their own,"
+    more "   c-ares, which this network serves badly. Built without it they use the system's:"
+    more "   net-misc/curl -adns -httpsrr in /etc/portage/package.use, then"
+    more "   sudo emerge --oneshot --newuse net-misc/curl"
+}
+
 # 1. The connection
 if command -v nmcli > /dev/null; then
     state="$(nmcli -t -f STATE general 2>/dev/null)"
@@ -139,7 +150,7 @@ fi
 # 2. Names, through the system's resolver
 start="$(date +%s%N)"; rc=0
 timeout 10 getent ahostsv4 "$mirror" > /dev/null 2>&1 || rc=$?
-ms="$(ms_since "$start")"
+ms="$(ms_since "$start")"; names_ms="$ms"
 if [ "$rc" != 0 ]; then
     [ "$rc" = 124 ] && why="no answer in 10 s" || why="no address"
     say names "PROBLEM - $mirror does not resolve ($why; the system's resolver)"
@@ -177,6 +188,7 @@ err="$(sed 's/^curl: //' "$tmp/err" | head -n 1)"
 case "$rc" in
     0)  if [ "$lookup_ms" -gt 2000 ]; then
             say HTTPS "ok, but slow to find $mirror: $(secs "$lookup_ms") (curl's and git's resolver)"
+            ares_hint
         else say HTTPS "ok ($mirror)"; fi ;;
     60|51|58|77|83|91)
         say HTTPS "PROBLEM - $mirror's certificate is not trusted: the network intercepts HTTPS"
@@ -184,8 +196,8 @@ case "$rc" in
         more "-> a sign-in page or a filtering proxy; nothing can be downloaded safely through it"
         verdict 1 "not usable - HTTPS is intercepted" ;;
     28) if [ "$lookup_ms" = 0 ]; then
-            say HTTPS "PROBLEM - curl and git cannot find $mirror: their resolver (c-ares) got no answer in 20 s"
-            more "-> the system's resolver can (above); retry in a minute - this network loses DNS queries"
+            say HTTPS "PROBLEM - curl and git cannot find $mirror: their resolver got no answer in 20 s"
+            ares_hint || more "-> the system's resolver can (above); retry in a minute - this network loses DNS queries"
         else
             say HTTPS "PROBLEM - no answer from $mirror in 20 s (port 443)"
         fi

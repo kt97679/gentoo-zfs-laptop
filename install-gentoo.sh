@@ -494,6 +494,10 @@ sys-kernel/installkernel dracut
 sys-apps/systemd-utils boot kernel-install
 # fwupd: the uefi plugin is what offers BIOS updates (off by default)
 sys-apps/fwupd uefi
+# curl - and git, through libcurl - asks the system's resolver like every other program, not its
+# own (c-ares, on by default in Gentoo): on a managed Wi-Fi c-ares took 2.2 s a lookup and once
+# hung 5 minutes while the system's took 40 ms; the system's also follows nsswitch (.local names)
+net-misc/curl -adns -httpsrr
 EOF
 # Trims carried over from your VMs (small packages: no effect on binary packages elsewhere)
 portage_conf package.use trims <<'EOF'
