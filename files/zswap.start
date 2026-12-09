@@ -30,5 +30,9 @@ echo "$COMP" > "$P/compressor" 2>/dev/null || echo "zswap.start: $COMP refused, 
 [ ! -e "$P/zpool" ] || echo zsmalloc > "$P/zpool"   # gone in 6.18: zsmalloc is the only allocator
 echo "$POOL" > "$P/max_pool_percent"
 [ ! -e "$P/shrinker_enabled" ] || echo Y > "$P/shrinker_enabled"
-echo Y > "$P/enabled"
+echo Y > "$P/enabled" 2>/dev/null
+if [ "$(cat "$P/enabled")" != Y ]; then
+    echo "zswap.start: the kernel kept zswap off - the swap partition works without it" >&2
+    exit 1
+fi
 echo "zswap.start: zswap on ($(cat "$P/compressor"), up to $(cat "$P/max_pool_percent") % of RAM)"

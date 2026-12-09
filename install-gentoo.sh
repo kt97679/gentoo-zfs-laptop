@@ -566,27 +566,46 @@ set -Eeuo pipefail
 trap 'echo "FAILED (chroot) at line $LINENO: $BASH_COMMAND" >&2' ERR
 set +u; source /etc/profile; set -u
 step() { printf '\n\033[1;32m>>> %s\033[0m\n' "$*"; }
+# retry CMD... - a step that downloads. A dropped connection or a mirror that is away would end the
+# install, and a rerun wipes the disk and starts over: instead it asks, on the terminal, whether to
+# try again (what is done stays done), open a shell first (to look, or fix the network; exit comes
+# back here), or stop. Without a terminal to ask on, it stops as before.
+RETRY_TTY="${RETRY_TTY:-/dev/tty}"
+retry() {
+    local a
+    until "$@"; do
+        while :; do
+            printf '\nFAILED (chroot): %s\n  a download? r: try again, s: a shell first (exit comes back here), q: stop the install: ' "$*" >&2
+            a=""; read -r a < "$RETRY_TTY" 2>/dev/null || a=q
+            case "$a" in
+                r|R) break ;;
+                s|S) bash -i < "$RETRY_TTY" > "$RETRY_TTY" 2>&1 || true ;;
+                q|Q) return 1 ;;
+            esac
+        done
+    done
+}
 
 step "Syncing the Portage tree"
-emerge-webrsync -q
+retry emerge-webrsync -q
 
 step "Selecting the OpenRC desktop profile"
 eselect profile set default/linux/amd64/23.0/desktop
 
 step "Setting up binary package host keys"
-getuto
+retry getuto
 
 step "Updating @world (binary packages where available)"
-emerge --quiet-build=y --update --deep --newuse @world
+retry emerge --quiet-build=y --update --deep --newuse @world
 
 step "GURU overlay (sys-boot/zfsbootmenu, and app-misc/glow in unity-apps.list, are only there)"
-emerge --quiet-build=y --noreplace app-eselect/eselect-repository dev-vcs/git
+retry emerge --quiet-build=y --noreplace app-eselect/eselect-repository dev-vcs/git
 repos="$(eselect repository list -i)"   # captured first: grep -q in a pipe can SIGPIPE the writer (pipefail)
 grep -qw 'guru' <<<"$repos" || eselect repository enable guru
-emaint sync -r guru
+retry emaint sync -r guru
 
 step "Installing kernel, ZFS, firmware, ZFSBootMenu and base tools"
-emerge --quiet-build=y --noreplace \
+retry emerge --quiet-build=y --noreplace \
     sys-kernel/linux-firmware sys-kernel/gentoo-kernel-bin \
     sys-fs/zfs sys-kernel/dracut sys-boot/zfsbootmenu sys-boot/efibootmgr \
     sys-fs/dosfstools sys-fs/btrfs-progs net-misc/networkmanager app-admin/sudo \
@@ -681,7 +700,7 @@ if [ "$eff" = "authenticationmethods publickey kbdinteractiveauthentication no p
 else
     echo "WARNING: sshd is not keys-only - sshd -T says: ${eff:-nothing}"
 fi
-command -v sudo >/dev/null || emerge --quiet-build=y --noreplace app-admin/sudo
+command -v sudo >/dev/null || retry emerge --quiet-build=y --noreplace app-admin/sudo
 mkdir -p /etc/sudoers.d
 chmod 750 /etc/sudoers.d
 grep -Eq '^[@#]includedir[[:space:]]+/etc/sudoers\.d' /etc/sudoers \

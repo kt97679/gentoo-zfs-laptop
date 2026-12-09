@@ -23,6 +23,7 @@ base     0755  /etc/shadow-maint/userdel-post.d/50-zfs-home                     
 base     0644  /etc/udev/rules.d/90-battery-limits.rules                        files/90-battery-limits.rules
 base     0644  /etc/udev/rules.d/90-power-saving.rules                          files/90-power-saving.rules
 base     0755  /etc/cron.daily/portage-sync                                     files/portage-sync
+base     0755  /etc/cron.monthly/zfs-scrub                                      files/zfs-scrub
 base     0755  /usr/local/sbin/updates-count                                    files/updates-count
 base     0755  /usr/local/sbin/checkup                                          files/checkup
 base     0755  /usr/local/sbin/net-check                                        files/net-check

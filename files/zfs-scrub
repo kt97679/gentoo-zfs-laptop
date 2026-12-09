@@ -1,0 +1,21 @@
+#!/bin/sh
+# /etc/cron.monthly/zfs-scrub - starts a scrub of every ZFS pool once a month (deployed by ./deploy,
+# group base): ZFS reads all the data back and checks it against its checksums, which is how a disk
+# that is starting to fail shows itself while the data is still good. Gentoo's ZFS schedules none
+# on OpenRC. cronie's anacron runs /etc/cron.monthly once a month while the laptop is on, catching
+# up after a sleep. The scrub runs in the background at low priority; on an NVMe drive it takes
+# minutes. A pool already scrubbing is left alone. Results: checkup's "pool" line (world-update
+# shows it), or zpool status.
+rc=0
+for pool in $(zpool list -H -o name 2>/dev/null); do
+    if zpool status "$pool" 2>/dev/null | grep -q 'scrub in progress'; then
+        echo "zfs-scrub: $pool is being scrubbed already"
+        continue
+    fi
+    if zpool scrub "$pool"; then
+        logger -t zfs-scrub "started a scrub of $pool" 2>/dev/null || true
+    else
+        echo "zfs-scrub: could not start a scrub of $pool" >&2; rc=1
+    fi
+done
+exit "$rc"

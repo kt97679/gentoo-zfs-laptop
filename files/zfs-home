@@ -88,7 +88,9 @@ useradd-post.d)
         mv -- "$home" "$tmp"
         if ! zfs create "$ds"; then mv -- "$tmp" "$home"; die "could not create $ds - $home stays a plain directory"; fi
         if ! cp -a -- "$tmp/." "$home/"; then   # "DIR/." also gives the dataset's root DIR's owner and mode
-            zfs destroy -r "$ds"; rmdir "$home" 2>/dev/null || true; mv -- "$tmp" "$home"
+            zfs destroy -r "$ds" || die "could not copy $home into $ds, nor remove $ds again (in use?) -" \
+                "$name's files are in $tmp: when $ds is free, sudo zfs destroy -r $ds && sudo mv $tmp $home"
+            rmdir "$home" 2>/dev/null || true; mv -- "$tmp" "$home"
             die "could not copy $home into $ds - $home stays a plain directory"
         fi
         rm -rf -- "$tmp"

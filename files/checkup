@@ -11,6 +11,8 @@
 # programs still running replaced files. world-update runs it at its end; run it any time:
 # sudo checkup
 # Exit status: 0 when nothing wants a look, 1 when something does. Deployed by ./deploy (group base).
+# Also each ZFS pool (health, errors, how full, the last scrub) and whether ZFSBootMenu was built
+# from the installed kernel and ZFS.
 # checkup --services: only the names of the OpenRC services running replaced files, one a line
 # (world-update restarts those that are safe to restart).
 set -u
@@ -133,6 +135,46 @@ fi
 if [ -x "$BACKUPCTL" ]; then
     backups="$("$BACKUPCTL" --check 2>&1)" || look=1   # (exit 1 when one is old)
     echo "backups: ${backups//$'\n'/$'\n'  }"
+fi
+# The pools: health and errors, how full, the last scrub (/etc/cron.monthly/zfs-scrub starts one a
+# month; a scrub reads everything back against its checksums - how a failing disk shows early)
+if command -v zpool >/dev/null; then
+    now="$(date +%s)"
+    while read -r p health cap; do
+        [ -n "$p" ] || continue
+        cap="${cap%\%}"; line="pool $p: $health, $cap % full"
+        case "$(zpool status -x "$p" 2>/dev/null)" in
+            *"is healthy"*) ;;
+            *) line+=" - it reports problems: zpool status -v $p"; look=1 ;;
+        esac
+        scan="$(zpool status "$p" 2>/dev/null | sed -n 's/^ *scan: //p' | head -n 1)"
+        case "$scan" in
+            "scrub in progress"*) line+=", a scrub is running" ;;
+            "scrub repaired"*)
+                t="$(date -d "${scan##* on }" +%s 2>/dev/null)" || t=""
+                errs="$(sed -n 's/.* with \([0-9]*\) errors.*/\1/p' <<<"$scan")"
+                if [ -n "$t" ]; then
+                    days=$(( (now - t) / 86400 )); line+=", scrubbed $days days ago"
+                    [ "$days" -le 40 ] || { line+=" - sudo zpool scrub $p"; look=1; }
+                else line+=", last scrub: ${scan#scrub }"; fi
+                [ "${errs:-0}" = 0 ] || { line+=" - it found $errs errors: zpool status -v $p"; look=1; } ;;
+            *) line+=", not scrubbed lately (${scan:-no scan}) - sudo zpool scrub $p"; look=1 ;;
+        esac
+        [[ ! "$cap" =~ ^[0-9]+$ ]] || [ "$cap" -lt 80 ] \
+            || { line+=" - over 80 % full, ZFS slows down: free space, or drop old snapshots (zfs list -t snapshot -o name,used -s used)"; look=1; }
+        echo "$line"
+    done < <(zpool list -H -o name,health,capacity 2>/dev/null)
+fi
+# ZFSBootMenu: built from the kernel and ZFS installed now? (update-zbm records what it built from;
+# world-update rebuilds it when they differ - until then, the image on the disk is the older one)
+if [ -s "$ROOT/var/lib/update-zbm/versions" ]; then
+    installed="$(for a in virtual/dist-kernel sys-fs/zfs sys-fs/zfs-kmod; do
+                     v="$(printf '%s\n' "$ROOT/var/db/pkg/$a"-[0-9]* | sort -V | tail -n 1)"
+                     [ ! -d "$v" ] || echo "${a%/*}/${v##*/}"; done)"
+    if [ "$installed" != "$(cat "$ROOT/var/lib/update-zbm/versions")" ]; then
+        echo "ZFSBootMenu: built from $(paste -sd' ' "$ROOT/var/lib/update-zbm/versions"), installed now: ${installed//$'\n'/ } - sudo update-zbm (no zpool upgrade before that)"
+        look=1
+    fi
 fi
 # What needs a restart: Gentoo, unlike Ubuntu, says nothing when an update takes effect only at
 # the next boot, and a running program keeps the old copy of a library replaced under it. A

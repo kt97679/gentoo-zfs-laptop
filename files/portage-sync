@@ -5,17 +5,24 @@
 # Then net-check, for networks you do not control: when the network cannot be used (a sign-in
 # page in the way, DNS lost, HTTPS intercepted), the sync is skipped and the log says why; when it
 # blocks rsync, the Gentoo tree comes over HTTPS (emerge-webrsync, a signed snapshot) and the other
-# repositories sync as usual.
+# repositories sync as usual. Each sync gets an hour at most.
 # After a good sync, updates-count works out what world-update would install now, for byobu's
 # status line (byobu-updates); it takes up to a minute. The last run's output is in
 # /var/log/portage-sync.log.
 LOG="${PORTAGE_SYNC_LOG:-/var/log/portage-sync.log}"                   # (tests point
 UPDATES_COUNT="${UPDATES_COUNT:-/usr/local/sbin/updates-count}"        #  these elsewhere)
 NET_CHECK="${NET_CHECK:-/usr/local/sbin/net-check}"
+SYNC_TIMEOUT="${PORTAGE_SYNC_TIMEOUT:-3600}"   # a sync stuck for an hour (a git lookup can hang) is
+                                               # stopped: run-parts' other daily jobs wait for it
 if ! nm-online -q -t 300; then
     echo "$(date -Is) no network - sync skipped" > "$LOG"
     exit 0
 fi
+synced() {   # synced CMD... - with the time limit; says so when it ran out
+    timeout -k 60 "$SYNC_TIMEOUT" "$@"; _rc=$?
+    [ "$_rc" != 124 ] || echo "== $*: still not done after $SYNC_TIMEOUT s - stopped"
+    return "$_rc"
+}
 synced_overlays() {   # the repositories other than gentoo that sync (a sync-type, auto-sync not off)
     portageq repos_config / 2>/dev/null | awk '
         function done_() { if (r != "" && r != "gentoo" && r != "DEFAULT" && t && a) print r }
@@ -27,10 +34,10 @@ synced_overlays() {   # the repositories other than gentoo that sync (a sync-typ
     net=0
     if [ -x "$NET_CHECK" ]; then "$NET_CHECK"; net=$?; fi
     case "$net" in
-        0)  emerge --sync --quiet; rc=$? ;;
+        0)  synced emerge --sync --quiet; rc=$? ;;
         3)  echo "== rsync is blocked here: the Gentoo tree over HTTPS (emerge-webrsync)"
-            emerge-webrsync --quiet; rc=$?
-            for r in $(synced_overlays); do emaint sync --repo "$r" || rc=1; done ;;
+            synced emerge-webrsync --quiet; rc=$?
+            for r in $(synced_overlays); do synced emaint sync --repo "$r" || rc=1; done ;;
         *)  echo "== the network cannot be used (above) - sync skipped"; rc=skipped ;;
     esac
     echo "== exit status $rc"

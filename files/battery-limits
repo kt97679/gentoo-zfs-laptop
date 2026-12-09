@@ -49,12 +49,19 @@ docks() {   # names of connected Thunderbolt devices, not the laptop's own host 
     done
 }
 set_limits() {   # set_limits START END - the firmware wants start below end at every moment:
-    for b in "$PS"/BAT*; do   # start, end, start again works from either direction
+    kept="" n=0               # start, end, start again works from either direction. Then reads back
+    for b in "$PS"/BAT*; do   # what the firmware kept: PROBLEM says it when that is not START-END
         [ -w "$b/charge_control_end_threshold" ] || continue
+        n=$((n + 1))
         echo "$1" > "$b/charge_control_start_threshold" 2>/dev/null
         echo "$2" > "$b/charge_control_end_threshold" 2>/dev/null
         echo "$1" > "$b/charge_control_start_threshold" 2>/dev/null
+        got="$(cat "$b/charge_control_start_threshold" 2>/dev/null)-$(cat "$b/charge_control_end_threshold" 2>/dev/null)"
+        [ "$got" = "$1-$2" ] || kept="$kept ${b##*/} $got"
     done
+    PROBLEM=""
+    if [ "$n" = 0 ]; then PROBLEM="no battery here takes charge limits (thinkpad_acpi's thresholds)"
+    elif [ -n "$kept" ]; then PROBLEM="the firmware kept other limits:$kept"; fi
 }
 apply() {
     if [ -n "$(docks)" ] && [ ! -e "$FLAG" ]; then
@@ -64,8 +71,10 @@ apply() {
     else
         set_limits "$AWAY_START" "$AWAY_END"; what="not docked: $AWAY_START-$AWAY_END %"
     fi
+    [ -z "$PROBLEM" ] || what="$what - NOT set: $PROBLEM"
     echo "$what"
     logger -t battery-limits "$what" 2>/dev/null || true
+    case "$PROBLEM" in "the firmware kept"*) return 1 ;; esac   # (no battery with limits: nothing to do)
 }
 need_root() { [ "$(id -u)" = 0 ] || exec sudo -- "$0" "$@"; }
 

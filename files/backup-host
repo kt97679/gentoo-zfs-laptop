@@ -1136,7 +1136,9 @@ copy_to_staging() {
 
     if [[ $HOST != "$LOCAL_HOST" ]]; then
         [[ ${SUDO_USER:-} ]] || die "SUDO_USER is required for remote backup of $HOST"
-        remote_args=(-e "ssh -o BatchMode=yes -o ConnectTimeout=30")
+        # A host that drops off the network mid-copy ends the copy within ~2 minutes instead of
+        # holding this run (and backupctl's lock: every later hourly run) for ever.
+        remote_args=(-e "ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=4")
         remote_host="${SUDO_USER}@${HOST}:"
     fi
 

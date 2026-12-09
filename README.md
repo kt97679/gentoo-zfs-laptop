@@ -165,8 +165,10 @@ not on real hardware.
    **No ZFSBootMenu entry yet - do NOT reboot**, don't: something failed - see the log.
 9. `reboot`, and remove the USB stick.
 
-To start the base install over, run `install-gentoo.sh` again; if the pool is still imported,
-`zpool export gentoo` first.
+A download that fails once the install is in its chroot (a dropped connection, a mirror that
+is away) does not end the install: it asks whether to try again (`r`), open a shell first (`s`;
+`exit` comes back) or stop (`q`). To start the base install over, run `install-gentoo.sh` again;
+if the pool is still imported, `zpool export gentoo` first.
 
 ## Phase 3 - first boot (text console)
 
@@ -265,13 +267,19 @@ version) need pinning again.
 
 ## Living with it
 
-- **Updates:** `sudo world-update`. It syncs the package tree, snapshots the system (not the homes:
+- **Updates:** `sudo world-update`. It syncs the package tree (an hour at most; if a sync fails it
+  asks whether to go on with the repositories as they are), snapshots the system (not the homes:
   rolling back an update from ZFSBootMenu leaves your files alone), updates everything, rebuilds
-  ZFSBootMenu when the kernel or ZFS changed, removes old kernels and unneeded packages, and ends
+  ZFSBootMenu whenever the kernel or ZFS differs from what it was last built from (so a run that
+  stopped early is made good by the next), removes old kernels and unneeded packages, and ends
   with what wants a look: configuration files to merge, news, security advisories, any log over 50
   MB in `/var/log` or the homes that nothing trims, how big atop's history grows, whether every
-  machine on a backup drive plugged in now was backed up within a day ("backups:"), and what
-  needs a restart. "reboot needed" names the reason: a newer kernel than the running one, the ZFS
+  machine on a backup drive plugged in now was backed up within a day ("backups:"), each ZFS pool
+  (its health and errors, how full - a warning past 80 % - and how long ago it was scrubbed: a
+  scrub starts once a month by itself, `/etc/cron.monthly/zfs-scrub`), whether ZFSBootMenu was
+  built from the installed kernel and ZFS, and what needs a restart. A step that fails after the
+  update itself (rebuilding packages that use old libraries, ZFSBootMenu, cleaning) is reported
+  and the run goes on, so its later steps and the report still come. "reboot needed" names the reason: a newer kernel than the running one, the ZFS
   module older than its tools, or what is only read at boot - the C library, firmware and
   microcode, init, elogind, D-Bus, udev - updated since boot; it also creates
   `/run/reboot-required`, which byobu's status bar shows as Ubuntu's does. Services still running

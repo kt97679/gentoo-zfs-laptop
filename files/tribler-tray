@@ -120,8 +120,20 @@ def api_key():
         return f.read().strip()
 
 
+PODMAN_TIMEOUT = 30   # seconds a quick podman query may take (see podman)
+
+
 def podman(*args):
-    return subprocess.run(["podman", *args], capture_output=True, text=True)
+    """podman ARGS, its output captured - for the quick queries the menu makes in GTK's thread. One
+    that does not answer within PODMAN_TIMEOUT seconds (podman waiting on its storage lock while an
+    image builds) or cannot run (not installed) gives a failed result instead of a frozen menu or an
+    exception."""
+    try:
+        return subprocess.run(["podman", *args], capture_output=True, text=True, timeout=PODMAN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(["podman", *args], 124, "", f"no answer in {PODMAN_TIMEOUT} s")
+    except OSError as e:
+        return subprocess.CompletedProcess(["podman", *args], 127, "", str(e))
 
 
 def container_exists():

@@ -27,13 +27,17 @@ if awk 'NR > 1 && $1 !~ "^/dev/zram" {f = 1} END {exit !f}' "$SWAPS"; then
     echo "zram.start: a swap partition is in use - no zram (zswap.start)"
     exit 0
 fi
+if awk -v d="$DEV" 'NR > 1 && $1 == d {f = 1} END {exit !f}' "$SWAPS"; then   # run twice: leave it be
+    echo "zram.start: compressed swap in RAM is on already ($DEV)"
+    exit 0
+fi
 kb=$(awk '/^MemTotal:/ {print $2}' "$MEMINFO")
 case "$kb" in ''|*[!0-9]*) echo "zram.start: no MemTotal in $MEMINFO - no zram" >&2; exit 1 ;; esac
 bytes=$(( kb * 1024 * PERCENT / 100 ))
 modprobe zram num_devices=1 || exit 1
 echo "$ALGO" > "$SYS/comp_algorithm" 2>/dev/null \
     || echo "zram.start: the kernel refused $ALGO as zram's compressor - its default instead ($(cat "$SYS/comp_algorithm"))" >&2
-echo "$bytes" > "$SYS/disksize"
-mkswap -L zram0 "$DEV" >/dev/null
-swapon -p 100 "$DEV"
+echo "$bytes" > "$SYS/disksize" || { echo "zram.start: $DEV would not take a size - no zram" >&2; exit 1; }
+mkswap -L zram0 "$DEV" >/dev/null || { echo "zram.start: mkswap $DEV failed - no zram" >&2; exit 1; }
+swapon -p 100 "$DEV" || { echo "zram.start: swapon $DEV failed - no zram" >&2; exit 1; }
 echo "zram.start: compressed swap in RAM, up to $(awk -v b="$bytes" 'BEGIN {printf "%.1f", b / 2^30}') GiB ($PERCENT % of the RAM)"

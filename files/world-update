@@ -7,6 +7,8 @@
 #      it cannot be used, says why and asks whether to go on without it;
 #   2. syncs the repositories only if the Gentoo tree is older than a day (cron syncs daily) - the
 #      Gentoo tree over HTTPS (emerge-webrsync, a signed snapshot) where the network blocks rsync;
+#      an hour at most (WORLD_UPDATE_SYNC_TIMEOUT); when it fails, asks whether to go on with the
+#      repositories as they are;
 #   3. refreshes the always-from-source list (ehooks-from-source), if installed, then runs the
 #      plugins' "before-update" stage (see Plugins below);
 #   4. snapshots the root dataset (pre-update-DATE) - roll back from ZFSBootMenu if the update
@@ -16,10 +18,13 @@
 #   5. updates @world (and @ehooks-rebuild with the gentoo-unity7 overlay) - emerge asks first;
 #      builds are quiet (one line a package; a failed build's log is printed whole, Portage's
 #      default), so this log stays small - a run that compiled webkit-gtk loud made it 106 MB;
-#   6. rebuilds packages using old libraries (@preserved-rebuild);
-#   7. if the kernel or ZFS changed: checks the new initramfs (the zfs module must be in it, a pool
-#      key file must not: ZFSBootMenu's key-injection hook brings the key in RAM) and rebuilds
-#      ZFSBootMenu (update-zbm, which also checks that the image holds the hooks);
+#   6. rebuilds packages using old libraries (@preserved-rebuild; a failure is reported at the end
+#      and the run goes on, so that step 7 still runs);
+#   7. if the kernel or ZFS differs from what ZFSBootMenu was last built from (update-zbm records
+#      it in /var/lib/update-zbm/versions - so a run that stopped early is made good by the next):
+#      checks the new initramfs (the zfs module must be in it, a pool key file must not:
+#      ZFSBootMenu's key-injection hook brings the key in RAM) and rebuilds ZFSBootMenu (update-zbm,
+#      which also checks that the image holds the hooks; a failure is reported, the old one boots);
 #   8. removes packages nothing needs (emerge asks), old kernels included - except the running
 #      kernel, which the set @running-kernel keeps until you have booted a newer one - then the
 #      /boot files of kernels whose package is gone (the kernel package leaves them), old source
@@ -67,6 +72,9 @@ local_setting() {
 RESTART_SERVICES="$(local_setting RESTART_SERVICES 'sshd,cronie,chronyd,sysklogd,zfs-zed,atop,boltd,cupsd,avahi-daemon' 'none|[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*')"
 NEVER_RESTART=" dbus elogind udev udev-trigger display-manager xdm "   # each would end the session
 RC_CONF="${WORLD_UPDATE_RC_CONF:-/etc/rc.conf}"   # (tests point it at a stand-in)
+SYNC_TIMEOUT="${WORLD_UPDATE_SYNC_TIMEOUT:-3600}"   # seconds a sync may take (a git lookup can hang)
+ZBM_BUILT_FOR=/var/lib/update-zbm/versions          # what update-zbm last built ZFSBootMenu from
+late=()   # what went wrong in a step the run went on after: repeated at the end
 exec > >(trap '' INT; exec tee -a "$LOG") 2>&1   # tee ignores Ctrl-C: the messages after it still show
 # The soft memory cap of the cgroup this run is in: its memory.events "high" counter (times the
 # cgroup went over memory.high) is read now and again in the report.
@@ -162,7 +170,7 @@ versions() {    # the installed versions a ZFSBootMenu rebuild depends on
 }
 
 if on_battery; then
-    read -rp "Running on battery - a world update can take a while. Continue? [y/N] " a
+    a=""; read -rp "Running on battery - a world update can take a while. Continue? [y/N] " a || true
     [[ "$a" == [yY]* ]] || { echo "Stopped: plug in and run world-update again."; exit 0; }
 fi
 
@@ -175,16 +183,28 @@ if [ "$net" != 0 ] && [ "$net" != 3 ]; then
 fi
 
 step "Repositories"
+synced() {   # synced CMD... - a sync with a time limit (Ctrl-C still reaches it); false if it failed
+    local rc=0
+    timeout --foreground -k 60 "$SYNC_TIMEOUT" "$@" || rc=$?
+    [ "$rc" != 124 ] || echo "$*: still not done after $SYNC_TIMEOUT s - stopped"
+    return "$rc"
+}
+sync_ok=1
 if gentoo_tree_fresh; then
     echo "Gentoo tree is less than 24 h old - not syncing"
 elif [ "$net" = 3 ]; then
     echo "rsync is blocked here: the Gentoo tree comes over HTTPS (emerge-webrsync, a signed snapshot)"
-    emerge-webrsync --quiet
-    for r in $(synced_overlays); do emaint sync --repo "$r"; done
+    synced emerge-webrsync --quiet || sync_ok=0
+    for r in $(synced_overlays); do synced emaint sync --repo "$r" || sync_ok=0; done
 elif [ "$net" != 0 ]; then
     echo "not syncing: the network cannot be used"
 else
-    emaint sync -a
+    synced emaint sync -a || sync_ok=0
+fi
+if [ "$sync_ok" = 0 ]; then   # one unreachable overlay need not hold back the rest
+    a=""; read -rp "Syncing failed (above). Go on with the repositories as they are now? [y/N] " a || true
+    [[ "$a" == [yY]* ]] || { echo "Stopped: nothing was changed - run world-update again later (net-check says what the network lets through)."; exit 0; }
+    late+=("syncing failed - this update used the repositories as they were (above)")
 fi
 
 if [ -x /usr/local/sbin/ehooks-from-source ]; then
@@ -224,18 +244,27 @@ step "Updating @world"
 sets=(@world)
 available="$(emerge --list-sets)"   # captured first: grep -q in a pipe can SIGPIPE the writer (pipefail)
 grep -qx ehooks-rebuild <<<"$available" && sets+=(@ehooks-rebuild)
-before="$(versions)"
 emerge --ask --verbose --quiet-build=y --update --deep --changed-use --with-bdeps=y "${sets[@]}" "$@" \
     || die "the world update stopped (declined, failed or Ctrl-C) - nothing after it was run"
 
 step "Rebuilding packages that use old libraries"
-emerge --quiet-build=y @preserved-rebuild
+if ! emerge --quiet-build=y @preserved-rebuild; then   # the kernel and ZFS step below must still run
+    echo "WARNING: rebuilding the packages that use old libraries failed (above) - going on"
+    late+=("@preserved-rebuild failed (above) - run it again: sudo emerge @preserved-rebuild")
+fi
 
+# ZFSBootMenu is rebuilt whenever the kernel or ZFS differs from what update-zbm last built it
+# from - not only when this run changed them: a run that stopped before here leaves it to the next.
 after="$(versions)"
+built_for="$(cat "$ZBM_BUILT_FOR" 2>/dev/null || true)"
 initramfs_keys=""
-if [ "$before" != "$after" ]; then
-    step "Kernel or ZFS changed - checking the initramfs and rebuilding ZFSBootMenu"
-    diff <(echo "$before") <(echo "$after") | sed -n 's/^[<>] /  /p' || true   # diff exits 1: differs
+if [ "$built_for" != "$after" ]; then
+    if [ -z "$built_for" ]; then
+        step "ZFSBootMenu: no record of what it was built from - checking the initramfs and rebuilding it"
+    else
+        step "Kernel or ZFS changed since ZFSBootMenu was built - checking the initramfs and rebuilding it"
+        diff <(echo "$built_for") <(echo "$after") | sed -n 's/^[<>] /  /p' || true   # diff exits 1: differs
+    fi
     kver="$(newest_kernel)"
     [ -n "$kver" ] || die "no installed kernel found in /boot"
     listing="$(lsinitrd "/boot/initramfs-$kver.img")"   # captured first: grep -q in a pipe trips pipefail
@@ -248,7 +277,10 @@ if [ "$before" != "$after" ]; then
     else
         echo "initramfs for $kver contains zfs and no pool key file"
     fi
-    update-zbm
+    if ! update-zbm; then
+        echo "WARNING: ZFSBootMenu was NOT rebuilt (above) - the one on the disk still boots"
+        late+=("ZFSBootMenu was NOT rebuilt (update-zbm failed, above): the old one still boots; fix it, then sudo update-zbm - and no zpool upgrade before that")
+    fi
 fi
 
 step "Removing packages nothing needs"
@@ -286,8 +318,8 @@ done
 [ "$gone" = 1 ] || echo "none"
 
 step "Cleaning old source files and binary packages"
-eclean-dist --deep
-eclean-pkg --deep
+eclean-dist --deep || late+=("eclean-dist failed (above) - old source files stay")
+eclean-pkg --deep || late+=("eclean-pkg failed (above) - old binary packages stay")
 
 run_plugins after-update
 trap - EXIT; settle_snapshot
@@ -323,6 +355,10 @@ if [ -d /etc/world-update.d ]; then   # where plugins were until 12-04
     echo "  there): move what is left (Brave's keyring), then remove it"
 fi
 [ "${#restart_failed[@]}" = 0 ] || echo "services that failed to restart: ${restart_failed[*]} (sudo rc-service NAME status)"
+if [ "${#late[@]}" != 0 ]; then
+    echo "steps that failed - the run went on:"
+    for f in "${late[@]}"; do echo "  $f"; done
+fi
 if [ "${#failed_plugins[@]}" = 0 ]; then
     [ ! -d "$PLUGIN_DIR" ] || echo "plugins: all ran fine"
 else

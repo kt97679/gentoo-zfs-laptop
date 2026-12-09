@@ -1,5 +1,6 @@
 #!/bin/sh
-# Rebuild ZFSBootMenu from the installed kernel/ZFS/dracut and refresh the fallback copy.
+# Rebuild ZFSBootMenu from the installed kernel/ZFS/dracut and refresh the fallback copy; records
+# what it was built from in /var/lib/update-zbm/versions (world-update and checkup compare).
 set -e
 mountpoint -q /efi || mount /efi
 mkdir -p /efi/EFI/zbm /efi/EFI/BOOT
@@ -9,6 +10,13 @@ kver=$(for d in /lib/modules/*; do v=${d##*/}; [ -e "/boot/vmlinuz-$v" ] && echo
 generate-zbm --kernel "/boot/vmlinuz-$kver" --kver "$kver" --prefix vmlinuz
 cp /efi/EFI/zbm/vmlinuz.EFI /efi/EFI/BOOT/BOOTX64.EFI
 echo "ZFSBootMenu built with kernel $kver: /efi/EFI/zbm/vmlinuz.EFI (copied to /efi/EFI/BOOT/BOOTX64.EFI)"
+# What it was built from, as world-update's versions() names them: world-update rebuilds it whenever
+# the installed ones differ (so a run that stopped before rebuilding is made good by the next), and
+# checkup says so meanwhile.
+stamp="${UPDATE_ZBM_STAMP:-/var/lib/update-zbm/versions}"   # (tests point it elsewhere)
+mkdir -p "${stamp%/*}"
+for a in virtual/dist-kernel sys-fs/zfs sys-fs/zfs-kmod; do portageq best_version / "$a" || true; done > "$stamp.new"
+mv -f "$stamp.new" "$stamp"
 # The hooks in /etc/zfsbootmenu/hooks (key injection) must be in the image; lsinitrd unpacks an EFI
 # image with objcopy. A missing hook does not stop the boot (the system then asks a second time).
 listing="$(lsinitrd /efi/EFI/zbm/vmlinuz.EFI 2>/dev/null)" || listing=""
