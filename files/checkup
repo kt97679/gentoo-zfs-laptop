@@ -185,14 +185,14 @@ if ((${#services[@]})); then
     look=1
 fi
 if ((${#ondemand[@]})); then
-    echo "started by D-Bus when needed, running replaced files (a reboot, or sudo pkill -x NAME - D-Bus starts it again on next use): $(printf '%s\n' "${!ondemand[@]}" | sort | paste -sd' ')"
+    echo "started by D-Bus when needed, running replaced files (a reboot, or sudo killall NAME - D-Bus starts it again on next use): $(printf '%s\n' "${!ondemand[@]}" | sort | paste -sd' ')"
     look=1
 fi
 if ((${#programs[@]} + ${#helpers[@]})); then
     echo "programs running replaced files - restart them (logging out and in restarts a desktop session's):"
     while IFS= read -r user; do
         [ -z "${programs[$user]:-}" ] || printf '  %s: %s\n' "$user" "$(sed '/^$/d' <<<"${programs[$user]}" | sort -u | paste -sd' ')"
-        [ -z "${helpers[$user]:-}" ] || printf '  %s, started by D-Bus when needed (pkill -x NAME - it starts again on next use): %s\n' \
+        [ -z "${helpers[$user]:-}" ] || printf '  %s, started by D-Bus when needed (killall NAME - it starts again on next use): %s\n' \
             "$user" "$(sed '/^$/d' <<<"${helpers[$user]}" | sort -u | paste -sd' ')"
     done < <(printf '%s\n' "${!programs[@]}" "${!helpers[@]}" | sort -u)
 fi
