@@ -3,11 +3,12 @@
 # security advisories (GLSAs) affect this system, for byobu's status line (byobu-updates shows it).
 # Writes one line, "UPDATES ADVISORIES", to /var/cache/updates-count, readable by everyone:
 # UPDATES is "error" when emerge cannot work out the update (world-update would stop the same
-# way), ADVISORIES "?" when glsa-check fails. Run after the daily sync (/etc/cron.daily/portage-sync)
-# and at the end of world-update; by hand: sudo updates-count. Working out the update takes
-# Portage up to a minute, far too slow for a status line that refreshes every minute - hence the
-# file. It asks emerge exactly what world-update asks (--update --deep --changed-use
-# --with-bdeps=y @world, and @ehooks-rebuild with the gentoo-unity7 overlay), as a --pretend.
+# way), ADVISORIES "?" when glsa-check fails. Run after the daily sync (/etc/cron.daily/portage-sync),
+# also one in which a repository failed, and at the end of world-update; by hand: sudo
+# updates-count. Working out the update takes Portage up to a minute, far too slow for a status
+# line that refreshes every minute - hence the file. It asks emerge exactly what world-update asks
+# (--update --deep --changed-use --with-bdeps=y @world, and @ehooks-rebuild with the gentoo-unity7
+# overlay), as a --pretend.
 # Deployed by ./deploy (group base).
 set -u
 OUT="${UPDATES_COUNT_FILE:-/var/cache/updates-count}"      # (tests point

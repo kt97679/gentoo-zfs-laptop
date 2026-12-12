@@ -6,7 +6,8 @@
 # page in the way, DNS lost, HTTPS intercepted), the sync is skipped and the log says why; when it
 # blocks rsync, the Gentoo tree comes over HTTPS (emerge-webrsync, a signed snapshot) and the other
 # repositories sync as usual. Each sync gets an hour at most.
-# After a good sync, updates-count works out what world-update would install now, for byobu's
+# After the sync, also one that failed in part (an overlay's server unreachable: the Gentoo tree's
+# updates still count), updates-count works out what world-update would install now, for byobu's
 # status line (byobu-updates); it takes up to a minute. The last run's output is in
 # /var/log/portage-sync.log.
 LOG="${PORTAGE_SYNC_LOG:-/var/log/portage-sync.log}"                   # (tests point
@@ -41,5 +42,5 @@ synced_overlays() {   # the repositories other than gentoo that sync (a sync-typ
         *)  echo "== the network cannot be used (above) - sync skipped"; rc=skipped ;;
     esac
     echo "== exit status $rc"
-    if [ "$rc" = 0 ] && [ -x "$UPDATES_COUNT" ]; then "$UPDATES_COUNT"; fi
+    if [ "$rc" != skipped ] && [ -x "$UPDATES_COUNT" ]; then "$UPDATES_COUNT"; fi
 } > "$LOG" 2>&1

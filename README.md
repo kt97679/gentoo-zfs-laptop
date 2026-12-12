@@ -302,8 +302,9 @@ version) need pinning again.
   the rest, are named in the report (a reboot, or `sudo rc-service NAME restart`). The package tree also syncs once a day by itself. Its
   log, `/var/log/world-update.log`, starts afresh each month (or past 20 MB), the six before kept
   compressed; Portage's logs rotate too.
-  After each daily sync and each `world-update`, the number of updates waiting is counted again
-  (`sudo updates-count` counts now). byobu can show it as Ubuntu's byobu does - `12!`, or `12!!`
+  After each daily sync (also one in which a repository failed) and each `world-update`, the
+  number of updates waiting is counted again (`sudo updates-count` counts now). New versions of
+  Brave and EiskaltDC++ are not in it: `world-update` finds them when it runs. byobu can show it as Ubuntu's byobu does - `12!`, or `12!!`
   when one fixes a security advisory affecting this system: run `byobu-updates --setup` once, as
   yourself. byobu redraws its status line every second, starting about 140 short programs a
   second with a few terminals open; every 10 seconds is plenty:
