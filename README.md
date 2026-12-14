@@ -437,9 +437,11 @@ version) need pinning again.
 
 So that nothing surprises you: Unity's dash is kept for starting applications - no files, music,
 photos or video lens and no extra scopes (and so neither Shotwell nor `locate`, which they pull in),
-Zeitgeist without its full-text index (about 130 MiB less), and no HUD (tapping Alt to search an
-application's menus); `unity-lens-meta`, `unity-settings`, `zeitgeist` and `unity` in
-`/etc/portage/package.use/unity` bring them back; on battery, the firmware's `low-power` profile
+Zeitgeist without its full-text index (about 130 MiB less) - `unity-lens-meta`, `unity-settings`
+and `zeitgeist` in `/etc/portage/package.use/unity` bring them back; the HUD (tapping Alt to search
+an application's menus) stays, as its package also runs window-stack-bridge, which per-window
+keyboard layouts need (`gsettings set org.compiz.integrated show-hud "['Disabled']"` turns off just
+the Alt key); on battery, the firmware's `low-power` profile
 and the CPU's power-saving energy preference (`balance_power`), back to balanced on AC: it took a
 quiet desktop from about 11-12 W to 7.5 W (`power-saving status` shows it, `POWER_SAVING=0` in
 `local.conf` turns it off); compressed swap in RAM (zram) and no swap partition - under 16 GB of

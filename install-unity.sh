@@ -2,7 +2,7 @@
 # install-unity.sh - Unity7 desktop for the Gentoo system made by install-gentoo.sh:
 #   * gentoo-unity7 overlay with its (experimental) OpenRC profile
 #   * minimal Unity (core desktop + fonts), LightDM login with Unity's greeter; the dash for
-#     starting applications (no file, music, photo or video lenses, no HUD)
+#     starting applications (no file, music, photo or video lenses)
 #   * PipeWire audio (with Bluetooth), BlueZ, Xorg on amdgpu
 #   * redock-watch: puts windows back where they were after re-docking
 #   * the selected tab made to stand out in GTK 3 programs (MATE Terminal): your gtk.css imports it
@@ -115,8 +115,9 @@ unity-indicators/indicator-datetime -eds
 unity-lens/unity-lens-meta -files -music -photos -video -plugins
 unity-base/unity-settings -files -music -photos -video
 gnome-extra/zeitgeist -fts
-# No HUD (tapping Alt to search an application's menus; ~21 MiB): not used here
-unity-base/unity -hud
+# The HUD (unity's hud flag, on by default) stays even if Alt is never used: its package also
+# brings window-stack-bridge, which tells the keyboard indicator which window has the focus -
+# without it a per-window keyboard layout silently becomes one layout for all windows
 # Zoom talks to PipeWire through the PulseAudio API (only used if Zoom is in the app list)
 net-im/zoom pulseaudio
 # CUPS finds network printers through Avahi (DNS-SD); only used if printing is in the app list
