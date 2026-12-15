@@ -419,7 +419,10 @@ version) need pinning again.
 - **System files** all come from `files/` (listed in `deploy.list`). Whole configuration files
   (the snapshot schedule, SSH, ZFSBootMenu, the initramfs) are changed there: edit one in
   `~/gentoo-zfs-laptop/files/`, then `sudo ./deploy` in `~/gentoo-zfs-laptop`: it shows every
-  difference and asks before installing. `sudo ./deploy --dry-run` only shows.
+  difference and asks before installing. `sudo ./deploy --dry-run` only shows. deploy records
+  the commit it installed (in `/var/lib/deploy`), and the logs of `world-update` and the daily
+  sync start with it - `code 1a2b3c4 (deployed 2026-12-15 11:20)`, with "has changed since" when
+  the script running is no longer the file deploy installed.
 - **A newer version of the scripts:** in a git clone of the repository, `git pull`, then
   `sudo ./deploy`. From GitHub's archive (step 4): unpack it next to the old folder, copy your
   `local.conf` over and carry over any changes of your own to `files/` (`diff -ru ~/gentoo-zfs-laptop

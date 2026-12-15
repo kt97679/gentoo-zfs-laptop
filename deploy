@@ -18,8 +18,9 @@
 # the scripts' local_setting calls, so an unknown name or a bad value stops deploy - nothing
 # changed. Deleting local.conf removes the installed copy (like a file dropped from deploy.list).
 # The installers use it too:  deploy --root DIR --yes --group NAME   (DIR: the new system).
-# State - what was deployed with checksums, the groups, and this checkout's path (backupctl --add
-# and --remove edit its local.conf): /var/lib/deploy/.
+# State - what was deployed with checksums, the groups, this checkout's path (backupctl --add
+# and --remove edit its local.conf) and its commit (world-update and the daily sync start their
+# logs with it): /var/lib/deploy/.
 set -Eeuo pipefail
 trap 'echo "deploy: unexpected failure in line $LINENO: $BASH_COMMAND" >&2' ERR
 (( EUID == 0 )) || exec sudo -- "$0" "$@"
@@ -125,6 +126,7 @@ in_selected() { [ "$1" = local ] || [[ " ${selected[*]} " == *" $1 "* ]]; }   # 
 
 # --- the checkout ----------------------------------------------------------------------------
 echo "checkout: $repo"
+code="a checkout that is not in git"   # what /var/lib/deploy/commit says was deployed
 if [ -d "$repo/.git" ] && command -v git >/dev/null; then
     owner="$(stat -c %U "$repo")"
     as_owner() { if [ "$owner" = root ]; then "$@"; else runuser -u "$owner" -- "$@"; fi; }
@@ -132,6 +134,10 @@ if [ -d "$repo/.git" ] && command -v git >/dev/null; then
     changes="$(as_owner git -C "$repo" status --short 2>/dev/null || echo '?')"
     if [ -z "$changes" ]; then echo "uncommitted changes: none"
     else echo "uncommitted changes (deployed as they are):"; while IFS= read -r c; do echo "    $c"; done <<<"$changes"; fi
+    code="$(as_owner git -C "$repo" log -1 --format=%h 2>/dev/null || true)"
+    code="${code:-an unknown commit}"
+    if [ "$changes" = "?" ]; then code="$code (changes unknown)"
+    elif [ -n "$changes" ]; then code="$code with uncommitted changes"; fi
 else
     echo "(not a git checkout - no commit to show)"
 fi
@@ -180,6 +186,9 @@ write_state() {   # what is installed now: every file of the deployed groups, wi
         if in_selected "$g" || [[ " ${recorded[*]} " == *" $g "* ]]; then echo "$g"; fi
     done > "$state_dir/groups"
     printf '%s\n' "$repo" > "$state_dir/checkout"
+    local left=""   # files reported with !!! were not made this commit's
+    [ "${failed:-0}" = 0 ] && [ "${#problems[@]}" = 0 ] || left=", some files left as they were"
+    printf '%s (deployed %s%s)\n' "$code" "$(date '+%F %H:%M')" "$left" > "$state_dir/commit"
 }
 if [ "${#plan[@]}" = 0 ]; then
     echo "nothing to do ($unchanged files up to date)"

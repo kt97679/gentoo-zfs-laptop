@@ -69,6 +69,20 @@ local_setting() {
     elif printf '%s\n' "$_ls" | grep -Eqx -- "$3"; then printf '%s\n' "$_ls"
     else echo "${0##*/}: $1=$_ls in $LOCAL_CONF is not valid - ${2:-the default} instead" >&2; printf '%s\n' "$2"; fi
 }
+# deployed_code - which code this is, for the log: "code COMMIT (deployed TIME)" from deploy's
+# record (/var/lib/deploy/commit), and a warning when this file is no longer the one deploy
+# installed (edited by hand, or a deploy that stopped). Every file that logs it has this same copy.
+DEPLOY_STATE="${DEPLOY_STATE:-/var/lib/deploy}"   # (tests point it elsewhere)
+deployed_code() {
+    _dc="code: unknown - no record from deploy yet (the next sudo ./deploy writes one)"
+    [ ! -s "$DEPLOY_STATE/commit" ] || _dc="code $(head -n 1 "$DEPLOY_STATE/commit")"
+    _self="$(readlink -f "$0")"
+    _want="$(awk -v f="$_self" '$4 == f { print $1 }' "$DEPLOY_STATE/deployed" 2>/dev/null || true)"
+    if [ -n "$_want" ] && [ "$(sha256sum < "$_self" | cut -d' ' -f1)" != "$_want" ]; then
+        _dc="$_dc - but ${0##*/} has changed since"
+    fi
+    printf '%s\n' "$_dc"
+}
 RESTART_SERVICES="$(local_setting RESTART_SERVICES 'sshd,cronie,chronyd,sysklogd,zfs-zed,atop,boltd,cupsd,avahi-daemon' 'none|[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*')"
 NEVER_RESTART=" dbus elogind udev udev-trigger display-manager xdm "   # each would end the session
 RC_CONF="${WORLD_UPDATE_RC_CONF:-/etc/rc.conf}"   # (tests point it at a stand-in)
@@ -113,7 +127,7 @@ run_plugins() {   # run_plugins STAGE
     done
 }
 trap 'echo "FAILED at line $LINENO: $BASH_COMMAND" >&2' ERR
-echo "=== world-update started $(date '+%F %T')"
+echo "=== world-update started $(date '+%F %T') - $(deployed_code)"
 
 on_battery() {  # a mains supply exists and none is online
     local d mains=0
