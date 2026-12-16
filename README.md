@@ -295,7 +295,7 @@ version) need pinning again.
   `net-check` (see "On a network you do not control" below); when the network cannot be used it
   says why and asks before going on without it. At its end it restarts the services still running
   a library or program an update replaced, if they are safe to restart - by default sshd, cron, the
-  clock, the system log, ZFS's event daemon, atop, boltd, printing and Avahi (`RESTART_SERVICES`
+  clock, the system log, ZFS's event daemon, atop, boltd, printing, Avahi and Tor (`RESTART_SERVICES`
   in `local.conf`); so a fix in OpenSSL reaches sshd without a reboot (Gentoo's sshd script checks
   its configuration before it stops the running one, and open SSH sessions stay). Never D-Bus,
   elogind, udev or the display manager, whose restart would end your desktop session: those, and

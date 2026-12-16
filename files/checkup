@@ -58,6 +58,13 @@ helper_of() {  # helper_of PID - the D-Bus helper PID is, or the one that starte
     [ -n "$up" ] && [ "$up" -gt 1 ] && is_helper "$up" || return 1
     name_of "$up" "$(cat "$ROOT/proc/$up/comm" 2>/dev/null)"
 }
+supervised_by() {   # supervised_by PID COMM - the service a root supervise-daemon (OpenRC's
+    local svc         # supervisor) watches: its first argument. It counts as that service - killing
+    [ "$2" = supervise-daemon ] || return 1   # it would stop the service, whatever its cgroup
+    [ "$(awk '/^Uid:/ { print $2; exit }' "$ROOT/proc/$1/status" 2>/dev/null)" = 0 ] || return 1
+    svc="$({ tr '\0' '\n' < "$ROOT/proc/$1/cmdline"; } 2>/dev/null | sed -n 2p)"
+    [[ "$svc" =~ ^[A-Za-z0-9._-]+$ ]] && echo "$svc"
+}
 replaced() {   # who still maps a deleted file from /usr or /lib (a library or program an update
     local m pid cg comm user name   # replaced): init; OpenRC services (their cgroup names them,
     while IFS= read -r m; do         # not a user's own, user.NAME); daemons the system's D-Bus
@@ -66,6 +73,7 @@ replaced() {   # who still maps a deleted file from /usr or /lib (a library or p
         comm="$(cat "$ROOT/proc/$pid/comm" 2>/dev/null)"                   # started, other programs
         if [ "$pid" = 1 ]; then init_replaced=1
         elif [ -z "$comm" ]; then continue
+        elif name="$(supervised_by "$pid" "$comm")"; then services["$name"]=1
         elif [ "$cg" = /openrc.dbus ] && [ "$comm" != dbus-daemon ]; then ondemand["$(name_of "$pid" "$comm")"]=1
         elif [[ "$cg" == /openrc.* ]] && [[ "$cg" != /openrc.user.* ]]; then services["${cg#/openrc.}"]=1
         else
@@ -182,8 +190,9 @@ fi
 # modules are gone; the loaded ZFS module is older than its tools; or packages that are only
 # read at boot - the C library, firmware and microcode, init, elogind, D-Bus, udev, ZFS - were
 # merged since boot (emerge.log). Without a reboot: what still maps a deleted file from /usr or
-# /lib - a library or program an update replaced: services (OpenRC's cgroups name them; world-
-# update restarts the safe ones first) - restart them; daemons D-Bus started when needed (in its
+# /lib - a library or program an update replaced: services (OpenRC's cgroups name them, and a
+# root supervise-daemon its first argument - the service it watches; world-update restarts the
+# safe ones first) - restart them; daemons D-Bus started when needed (in its
 # cgroup, but not D-Bus itself) - stop them, D-Bus starts them again on next use; by user, the
 # helpers a session's D-Bus starts the same way (gvfsd, dconf-service: named in a service file of
 # /usr/share/dbus-1/services, from /usr/libexec or /usr/lib - not an app from /usr/bin) and the

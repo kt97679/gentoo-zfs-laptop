@@ -83,7 +83,7 @@ deployed_code() {
     fi
     printf '%s\n' "$_dc"
 }
-RESTART_SERVICES="$(local_setting RESTART_SERVICES 'sshd,cronie,chronyd,sysklogd,zfs-zed,atop,boltd,cupsd,avahi-daemon' 'none|[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*')"
+RESTART_SERVICES="$(local_setting RESTART_SERVICES 'sshd,cronie,chronyd,sysklogd,zfs-zed,atop,boltd,cupsd,avahi-daemon,tor' 'none|[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*')"
 NEVER_RESTART=" dbus elogind udev udev-trigger display-manager xdm "   # each would end the session
 RC_CONF="${WORLD_UPDATE_RC_CONF:-/etc/rc.conf}"   # (tests point it at a stand-in)
 SYNC_TIMEOUT="${WORLD_UPDATE_SYNC_TIMEOUT:-3600}"   # seconds a sync may take (a git lookup can hang)
