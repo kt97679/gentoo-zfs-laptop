@@ -405,9 +405,9 @@ version) need pinning again.
   A hook that useradd runs itself (`/etc/shadow-maint/useradd-post.d/50-zfs-home`) makes the
   new home a ZFS dataset, snapshotted like yours, plus container storage if Podman is installed.
   `sudo userdel NAME` keeps the home; `sudo userdel -r NAME` deletes it with its snapshots.
-- **Home folders** are readable by the other users (mode 755, `HOME_MODE` in `/etc/login.defs`),
-  so you can share files; `chmod 700 ~` makes yours private. Programs keep their own secrets (SSH
-  and GnuPG keys, browser profiles) private either way.
+- **Home folders** are readable by the other users (mode 755, Gentoo's default: `UMASK` in
+  `/etc/login.defs`), so you can share files; `chmod 700 ~` makes yours private. Programs keep
+  their own secrets (SSH and GnuPG keys, browser profiles) private either way.
 - **Your own settings** go in `~/gentoo-zfs-laptop/local.conf`, which git ignores, so updates never
   touch it: `cp local.conf.example local.conf` once, remove the `#` in front of a setting and
   change its value, then `sudo ./deploy`. `local.conf.example` explains every setting - battery
@@ -424,6 +424,16 @@ version) need pinning again.
   the commit it installed (in `/var/lib/deploy`), and the logs of `world-update` and the daily
   sync start with it - `code 1a2b3c4 (deployed 2026-12-15 11:20)`, with "has changed since" when
   the script running is no longer the file deploy installed.
+- **Configuration files after an update:** when a package brings a new version of a file in `/etc`
+  that was changed here, `world-update` reports it and `sudo dispatch-conf` shows the difference
+  (`z` keeps yours, `u` takes the new one). To keep these rare, this setup leaves the packages'
+  files alone and puts its settings next to them, in the `.d` folders (`sshd_config.d`,
+  `lightdm.conf.d`, `sudoers.d`, `sysctl.d`...); do the same with yours, for OpenRC in
+  `/etc/rc.conf.d/NAME.conf`. The few files it replaces as a whole are left out of the packages
+  (`/etc/portage/env/own-configs.conf`), and `/etc/lightdm/lightdm.conf` always follows the
+  package. Two still have to be edited in place: `/etc/nsswitch.conf` (finding network printers;
+  keep the `mdns_minimal [NOTFOUND=return]` on its `hosts:` line) and `/etc/conf.d/display-manager`
+  (keep `DISPLAYMANAGER="lightdm"`).
 - **A newer version of the scripts:** in a git clone of the repository, `git pull`, then
   `sudo ./deploy`. From GitHub's archive (step 4): unpack it next to the old folder, copy your
   `local.conf` over and carry over any changes of your own to `files/` (`diff -ru ~/gentoo-zfs-laptop

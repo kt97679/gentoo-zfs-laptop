@@ -32,6 +32,8 @@ base     0644  /etc/sysctl.d/50-arp-one-subnet.conf                             
 base     0755  /usr/local/sbin/wifi-hotspot                                     files/wifi-hotspot
 base     0644  /etc/NetworkManager/conf.d/50-hotspot-unmanaged.conf             files/nm-hotspot-unmanaged.conf
 base     0644  /etc/conf.d/hostapd                                              files/hostapd-conf.d
+base     0644  /etc/portage/env/own-configs.conf                                files/portage-own-configs.conf
+base     0644  /etc/portage/package.env/own-configs                             files/portage-own-configs.package.env
 base     0644  /etc/ssh/sshd_config.d/10-keys-only.conf                         files/sshd-keys-only.conf
 base     0644  /etc/default/atop                                                files/atop.default
 base     0644  /etc/cron.d/atop                                                 files/atop.cron
@@ -65,6 +67,7 @@ desktop  0644  /usr/local/share/icons/ubuntu-mono-dark/status/24/unity-battery-0
 desktop  0644  /usr/local/share/icons/ubuntu-mono-dark/status/24/unity-battery-080-plugged.svg  files/icons/ubuntu-mono-dark/status/24/unity-battery-080-plugged.svg
 desktop  0644  /usr/local/share/icons/ubuntu-mono-dark/status/24/unity-battery-100-plugged.svg  files/icons/ubuntu-mono-dark/status/24/unity-battery-100-plugged.svg
 desktop  0644  /usr/local/share/gtk3-tabs.css                                  files/gtk3-tabs.css
+desktop  0644  /etc/env.d/90lightdm-conf                                        files/env.d-lightdm-conf
 desktop  0644  /etc/skel/.config/gtk-3.0/gtk.css                               files/skel-gtk3.css
 desktop  0755  /usr/local/bin/redock-watch                                      files/redock-watch
 desktop  0644  /etc/xdg/autostart/redock-watch.desktop                          files/redock-watch.desktop

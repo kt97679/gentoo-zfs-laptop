@@ -85,7 +85,7 @@ deployed_code() {
 }
 RESTART_SERVICES="$(local_setting RESTART_SERVICES 'sshd,cronie,chronyd,sysklogd,zfs-zed,atop,boltd,cupsd,avahi-daemon,tor' 'none|[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*')"
 NEVER_RESTART=" dbus elogind udev udev-trigger display-manager xdm "   # each would end the session
-RC_CONF="${WORLD_UPDATE_RC_CONF:-/etc/rc.conf}"   # (tests point it at a stand-in)
+RC_CONF="${WORLD_UPDATE_RC_CONF:-/etc/rc.conf}"   # and rc.conf.d/*.conf (tests: a stand-in)
 SYNC_TIMEOUT="${WORLD_UPDATE_SYNC_TIMEOUT:-3600}"   # seconds a sync may take (a git lookup can hang)
 ZBM_BUILT_FOR=/var/lib/update-zbm/versions          # what update-zbm last built ZFSBootMenu from
 late=()   # what went wrong in a step the run went on after: repeated at the end
@@ -162,12 +162,13 @@ restart_services() {   # restart_services - those running replaced files that ar
     local svc cleanup; local -a replaced=() held=()
     mapfile -t replaced < <("$CHECKUP" --services 2>/dev/null || true)
     [ "${#replaced[@]}" != 0 ] || { echo "none runs replaced files"; return 0; }
-    cleanup=""; [ ! -r "$RC_CONF" ] || cleanup="$(sed -n 's/^rc_cgroup_cleanup="\{0,1\}\([A-Za-z]*\).*/\1/p' "$RC_CONF" | tail -n 1)"
+    cleanup="$({ cat "$RC_CONF" "$RC_CONF".d/*.conf 2>/dev/null || true; } \
+        | sed -n 's/^rc_cgroup_cleanup="\{0,1\}\([A-Za-z]*\).*/\1/p' | tail -n 1)"
     for svc in "${replaced[@]}"; do
         if [[ "$NEVER_RESTART" == *" $svc "* ]]; then held+=("$svc (it would end the desktop session)")
         elif [[ ",$RESTART_SERVICES," != *",$svc,"* ]]; then held+=("$svc (not in RESTART_SERVICES)")
         elif [[ "$cleanup" == [Yy][Ee][Ss] ]] && { [ "$svc" = sshd ] || [ "$svc" = cronie ]; }; then
-            held+=("$svc (rc_cgroup_cleanup in $RC_CONF: a restart would end its sessions or jobs)")
+            held+=("$svc (rc_cgroup_cleanup in $RC_CONF or rc.conf.d: a restart would end its sessions or jobs)")
         elif rc-service --ifstarted "$svc" restart; then restarted+=("$svc")
         else restart_failed+=("$svc"); fi
     done

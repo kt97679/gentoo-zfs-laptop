@@ -531,7 +531,11 @@ echo "options zfs zfs_arc_max=$((ARC_GIB * 1024 * 1024 * 1024))" > "$TARGET/etc/
 # ./deploy in the chroot below. Change them in files/ and run sudo ./deploy on the laptop.
 
 echo "UUID=$(blkid -s UUID -o value "$ESP")  /efi  vfat  defaults,umask=0077  0 2" >> "$TARGET/etc/fstab"
-echo "hostname=\"$HOSTNAME_NEW\"" > "$TARGET/etc/conf.d/hostname"
+# The line only: openrc's package puts this name into its own copy, so the two stay equal and an
+# update has nothing to ask. (OpenRC reads /etc/hostname first; NetworkManager may read this one.)
+sed -i "s/^hostname=.*/hostname=\"$HOSTNAME_NEW\"/" "$TARGET/etc/conf.d/hostname"
+grep -qx "hostname=\"$HOSTNAME_NEW\"" "$TARGET/etc/conf.d/hostname" \
+    || echo "hostname=\"$HOSTNAME_NEW\"" >> "$TARGET/etc/conf.d/hostname"
 echo "$HOSTNAME_NEW" > "$TARGET/etc/hostname"
 # Time zone check against the stage3's database (the live CD has none): a typed name that does not
 # exist would leave a dangling /etc/localtime, so fall back to UTC and say so at the end.
@@ -629,13 +633,11 @@ eselect locale set "${LOCALE/UTF-8/utf8}"
 # which is not installed (the file eselect editor manages, same format)
 echo 'EDITOR="/usr/bin/vim"' > /etc/env.d/99editor
 env-update
-# homes readable by the other users (to share files), like the first user's below: shadow's
-# HOME_MODE, set explicitly (useradd -m and the desktop's User Accounts panel use it; unset, it
-# follows UMASK). For private homes use 0700 here and in the chmod below.
-if grep -qE '^#?[[:space:]]*HOME_MODE' /etc/login.defs; then
-    sed -i -E 's/^#?[[:space:]]*HOME_MODE.*/HOME_MODE\t0755/' /etc/login.defs
-else
-    printf 'HOME_MODE\t0755\n' >> /etc/login.defs
+# Homes are readable by the other users (to share files), the first user's below too: Gentoo's
+# /etc/login.defs as it is - no HOME_MODE, UMASK 022, so useradd -m and the desktop's User
+# Accounts panel make them 755. Left untouched: shadow's updates then have nothing to ask.
+if grep -qE '^HOME_MODE' /etc/login.defs || ! grep -qE '^UMASK[[:space:]]+0?22$' /etc/login.defs; then
+    echo "NOTE: /etc/login.defs no longer gives new homes mode 755 (HOME_MODE, UMASK) - only yours is"
 fi
 
 step "Rebuilding the initramfs with ZFS, then checking it (zfs in it, no pool key)"
@@ -682,7 +684,7 @@ if ! id "$USERNAME" >/dev/null 2>&1; then
 fi
 cp -rT /etc/skel "/home/$USERNAME"
 chown -R "$USERNAME:$USERNAME" "/home/$USERNAME"
-chmod 755 "/home/$USERNAME"   # HOME_MODE above
+chmod 755 "/home/$USERNAME"   # as useradd -m makes the others (login.defs, above)
 chown "$USERNAME:$USERNAME" /home/storage && chmod 755 /home/storage   # the gentoo/storage dataset
 # SSH: keys only (files/sshd-keys-only.conf, deployed above); the live session's key, if any
 if [ -s /tmp/live-authorized_keys ]; then

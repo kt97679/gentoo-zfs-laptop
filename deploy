@@ -9,9 +9,9 @@
 # It shows the checkout's commit and uncommitted changes (git runs as the checkout's owner, never
 # as root), then every new, changed and removed file with diffs, and asks before changing
 # anything. A file changed on this machine since the last deploy is marked; a file dropped from
-# deploy.list is removed only if nobody changed it. Changed sysctl files are applied and udev
-# rules reloaded. Destinations must be under /etc or /usr/local; sources must be regular files
-# inside the checkout; a sudoers file must pass visudo.
+# deploy.list is removed only if nobody changed it. Changed sysctl files are applied, udev rules
+# reloaded and, after a change in /etc/env.d, env-update run. Destinations must be under /etc or
+# /usr/local; sources must be regular files inside the checkout; a sudoers file must pass visudo.
 # This machine's own settings: local.conf next to deploy.list (git ignores it; local.conf.example
 # explains every setting) is installed as /usr/local/etc/local.conf with any group, where the
 # scripts read it. Every line is checked first: the names, defaults and allowed values come from
@@ -220,7 +220,7 @@ if [ "$YES" = 0 ]; then
 fi
 
 # --- apply -------------------------------------------------------------------------------------
-failed=0
+failed=0 envd=0
 for p in "${plan[@]}"; do
     read -r what d _ <<<"$p"
     f="$ROOT$d"
@@ -245,7 +245,11 @@ for p in "${plan[@]}"; do
                 udevadm control --reload || echo "!!! udevadm control --reload failed" >&2
             fi ;;
     esac
+    [[ "$d" != /etc/env.d/* ]] || envd=1
 done
+if [ "$envd" = 1 ] && [ -z "$ROOT" ] && command -v env-update >/dev/null; then   # Portage reads profile.env
+    env-update --no-ldconfig >/dev/null || echo "!!! env-update failed" >&2
+fi
 write_state
 [ "$failed" = 0 ] || die "some files were not installed (above)"
 [ "${#problems[@]}" = 0 ] || die "deployed, except the files named with !!! above"

@@ -293,12 +293,7 @@ if command -v podman >/dev/null; then
     # rootless containers need subordinate user/group id ranges for your account
     grep -q "^$USERNAME:" /etc/subuid || usermod --add-subuids 100000-165535 "$USERNAME"
     grep -q "^$USERNAME:" /etc/subgid || usermod --add-subgids 100000-165535 "$USERNAME"
-    # cgroup v2 ("unified"), which Podman expects; takes effect at the next boot
-    if grep -qE '^#?rc_cgroup_mode=' /etc/rc.conf; then
-        sed -i -E 's/^#?rc_cgroup_mode=.*/rc_cgroup_mode="unified"/' /etc/rc.conf
-    else
-        echo 'rc_cgroup_mode="unified"' >> /etc/rc.conf
-    fi
+    # (Podman expects cgroup v2: OpenRC's default since 0.51, so /etc/rc.conf stays as it is)
     containers_dataset "$USERNAME"   # images in /var/lib/containers/USER, outside the home
     # the indicator: Python GObject bindings + the tray script, started in Unity sessions
     emerge --quiet-build=y --noreplace dev-python/pygobject
