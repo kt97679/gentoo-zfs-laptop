@@ -37,8 +37,10 @@
 #BATTERY_DOCK_START=75
 # Docked: charging stops at this, in percent (1-100).
 #BATTERY_DOCK_END=80
-# Away from the dock: charging starts again below this (0-99); 99 tops the battery up almost always.
-#BATTERY_AWAY_START=99
+# Away from the dock: charging starts again below this (0-99). 96 is ThinkPads' factory value;
+# a higher one may be accepted, shown and still not followed (a P14s Gen 5 with 99: no charging
+# at 96 %, only at 95).
+#BATTERY_AWAY_START=96
 # Away from the dock: charging stops at this (1-100); 100 is a full battery.
 #BATTERY_AWAY_END=100
 

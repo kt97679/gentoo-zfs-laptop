@@ -380,8 +380,9 @@ version) need pinning again.
   device connected - it charges between 75 and 80 %, which is kinder to a battery that lives
   plugged in; anywhere else to 100 % (other limits: `local.conf`). `battery-limits status` shows
   the state; before a trip `sudo battery-limits full` charges to 100 % on the dock too, until you
-  undock or reboot. On the dock between the limits the battery says "Not charging": expected -
-  the panel's battery icon then shows a plug (a lightning bolt while it charges).
+  undock or reboot. Between the limits the battery says "Not charging": expected - the panel's
+  battery icon then shows a plug (a lightning bolt while it charges). That holds away from the
+  dock too: a full battery left on the charger is topped up again only below 96 %.
   Laptops without charge thresholds are left alone.
 - **Wi-Fi hotspot** for your own devices, say in a hotel that lets one device in per sign-in:
   connect the laptop (the hotel's Wi-Fi and its sign-in page, or a cable), then
