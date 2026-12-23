@@ -10,7 +10,8 @@
 #                                 was away
 #   backupctl --check             one line for world-update's report: how many hosts were backed
 #                                 up within a day, else each OLD host and each directory that
-#                                 cannot be used (exit 1); a drive not plugged in is no problem
+#                                 cannot be used (exit 1). With no registered drive plugged in:
+#                                 how long ago this machine was last backed up - OLD past a week
 #   backupctl --add DIR           registers DIR, a directory on a drive mounted now (made, root's,
 #                                 if missing - the drive's top is fine): finds the drive and its
 #                                 UUID, puts the marker DIR/.backupctl in it, adds UUID or
@@ -53,6 +54,8 @@ BACKUP_HOST="${BACKUPCTL_BACKUP_HOST:-/usr/local/sbin/backup-host}"
 MEDIA="${BACKUPCTL_MEDIA:-/run/media /media}"                  # udisks mounts a drive at MEDIA/USER/LABEL
 MARKER=.backupctl          # backup-host refuses a BACKUP_ROOT without it
 STALE_HOURS=24             # a host whose newest backup is older: OLD (--list, --check)
+RECORD="${BACKUPCTL_RECORD:-/var/lib/backupctl/last-backup}"   # its time: this machine's last good backup
+AWAY_DAYS=7                # no drive plugged in and that longer ago: OLD (--check)
 FSTYPES="btrfs ext4 ext3 xfs"   # what backup-host writes onto
 # local_setting NAME DEFAULT PATTERN - this machine's NAME from /usr/local/etc/local.conf
 # (local.conf in the checkout, installed by ./deploy; local.conf.example explains
@@ -203,6 +206,17 @@ list() {
     done
     [ "$old" = 0 ] || echo "OLD: no backup for over $STALE_HOURS h - its backups fail (/var/log/backupctl.log says why) or the drive was away"
 }
+away() {        # --check without a registered drive: the drives cannot be asked, so the record --run keeps is
+    local t
+    if ! t=$(stat -c %Y -- "$RECORD" 2>/dev/null); then
+        echo "OLD: no registered drive is plugged in, and no backup of this machine is on record - plug one in"; return 1
+    fi
+    t=$(( $(date +%s) - t )); [ "$t" -ge 0 ] || t=0
+    if [ "$t" -gt $((AWAY_DAYS * 86400)) ]; then
+        echo "OLD: this machine was last backed up $(ago "$t") ago - plug in a backup drive (the hourly run does the rest)"; return 1
+    fi
+    echo "no registered drive is plugged in; this machine was last backed up $(ago "$t") ago"
+}
 check() {       # --check
     local e h newest a hosts=0 mounted=0 rc=0
     if [ -n "$BAD" ]; then echo "${BAD#backupctl: }"; return 1; fi
@@ -221,7 +235,7 @@ check() {       # --check
             fi
         done < <(hosts_in "$DIR")
     done
-    if [ "$mounted" = 0 ]; then echo "no registered drive is plugged in (backupctl --list)"; return 0; fi
+    if [ "$mounted" = 0 ]; then away; return; fi
     [ "$rc" != 0 ] || echo "$hosts host(s) backed up within $STALE_HOURS h"
     return "$rc"
 }
@@ -409,7 +423,9 @@ run() {         # run [HOST...] - --run
             )
             st=$?
             ran=$((ran + 1))
-            if [ "$st" = 0 ]; then echo "-- $h: done in $(took $((SECONDS - t)))"
+            if [ "$st" = 0 ]; then
+                echo "-- $h: done in $(took $((SECONDS - t)))"
+                [ "$h" != "$(hostname -s)" ] || { install -d -m 0755 "${RECORD%/*}" && date '+%F %T' > "$RECORD" && chmod 0644 "$RECORD"; }
             else echo "-- $h: FAILED (exit $st) after $(took $((SECONDS - t)))"; failed=$((failed + 1)); rc=1; fi
         done
     done
