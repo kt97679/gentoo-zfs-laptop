@@ -1,25 +1,45 @@
 #!/bin/sh
-# Rebuild ZFSBootMenu from the installed kernel/ZFS/dracut and refresh the fallback copy; records
-# what it was built from in /var/lib/update-zbm/versions (world-update and checkup compare).
+# Rebuild ZFSBootMenu from the installed kernel/ZFS/dracut; records what it was built from in
+# /var/lib/update-zbm/versions (world-update and checkup compare).
+# Two images on the EFI partition can start the laptop: /EFI/zbm/vmlinuz.EFI, the new one, through
+# the firmware's ZFSBootMenu entry, and the fallback /EFI/BOOT/BOOTX64.EFI, which the firmware
+# starts when you pick the disk itself in its boot menu. The fallback is the last image that is
+# known to start - never the one just built: should that one hang, the fallback is the way in.
 set -e
 mountpoint -q /efi || mount /efi
 mkdir -p /efi/EFI/zbm /efi/EFI/BOOT
 # Newest kernel that has a modules directory (ignores installkernel's *.old backups)
 kver=$(for d in /lib/modules/*; do v=${d##*/}; [ -e "/boot/vmlinuz-$v" ] && echo "$v"; done | sort -V | tail -n1)
 [ -n "$kver" ] || { echo "no installed kernel found in /boot" >&2; exit 1; }
+image=/efi/EFI/zbm/vmlinuz.EFI fallback=/efi/EFI/BOOT/BOOTX64.EFI
+stamp="${UPDATE_ZBM_STAMP:-/var/lib/update-zbm/versions}"   # (tests point it elsewhere)
+started_from_it() {   # the image there now started this very boot: it was built (the record's time)
+    # before the boot, and the firmware used the ZFSBootMenu entry, not the disk itself
+    [ -f "$image" ] && [ -f "$stamp" ] || return 1
+    up=$(cut -d. -f1 /proc/uptime 2>/dev/null) && [ -n "$up" ] || return 1
+    [ "$(stat -c %Y "$stamp")" -lt $(( $(date +%s) - up )) ] || return 1
+    entries=$(efibootmgr 2>/dev/null) || return 1
+    entry=$(printf '%s\n' "$entries" | sed -n 's/^BootCurrent: \([0-9A-Fa-f]*\).*/\1/p')
+    [ -n "$entry" ] && printf '%s\n' "$entries" | grep -q "^Boot$entry\*\{0,1\} ZFSBootMenu"
+}
+if started_from_it; then
+    cp "$image" "$fallback.new"; mv -f "$fallback.new" "$fallback"
+    echo "fallback: the image this boot started from ($fallback)"
+elif [ -f "$fallback" ]; then
+    echo "fallback: left as it is ($fallback) - not known that this boot started from the image there now"
+fi
 generate-zbm --kernel "/boot/vmlinuz-$kver" --kver "$kver" --prefix vmlinuz
-cp /efi/EFI/zbm/vmlinuz.EFI /efi/EFI/BOOT/BOOTX64.EFI
-echo "ZFSBootMenu built with kernel $kver: /efi/EFI/zbm/vmlinuz.EFI (copied to /efi/EFI/BOOT/BOOTX64.EFI)"
+[ -f "$fallback" ] || { cp "$image" "$fallback"; echo "fallback: none yet - the new image ($fallback)"; }
+echo "ZFSBootMenu built with kernel $kver: $image"
 # What it was built from, as world-update's versions() names them: world-update rebuilds it whenever
 # the installed ones differ (so a run that stopped before rebuilding is made good by the next), and
 # checkup says so meanwhile.
-stamp="${UPDATE_ZBM_STAMP:-/var/lib/update-zbm/versions}"   # (tests point it elsewhere)
 mkdir -p "${stamp%/*}"
 for a in virtual/dist-kernel sys-fs/zfs sys-fs/zfs-kmod; do portageq best_version / "$a" || true; done > "$stamp.new"
 mv -f "$stamp.new" "$stamp"
 # The hooks in /etc/zfsbootmenu/hooks (key injection) must be in the image; lsinitrd unpacks an EFI
 # image with objcopy. A missing hook does not stop the boot (the system then asks a second time).
-listing="$(lsinitrd /efi/EFI/zbm/vmlinuz.EFI 2>/dev/null)" || listing=""
+listing="$(lsinitrd "$image" 2>/dev/null)" || listing=""
 hooks="" missing=""
 for h in /etc/zfsbootmenu/hooks/*/*; do
     [ -f "$h" ] && [ -x "$h" ] || continue
@@ -29,7 +49,7 @@ done
 if [ -z "$hooks" ]; then
     echo "ZFSBootMenu hooks: none in /etc/zfsbootmenu/hooks"
 elif [ -z "$listing" ]; then
-    echo "WARNING: could not list /efi/EFI/zbm/vmlinuz.EFI (lsinitrd) - hooks not checked:$hooks"
+    echo "WARNING: could not list $image (lsinitrd) - hooks not checked:$hooks"
 elif [ -n "$missing" ]; then
     echo "WARNING: hooks MISSING from the ZFSBootMenu image:$missing"
 else
