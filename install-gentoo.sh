@@ -224,21 +224,80 @@ detect_binhost_arch() {  # x86-64-v3 binary packages need AVX2 & co.; glibc's lo
         echo x86-64
     fi
 }
+INSTALL_SWAP=install-swap
+PIDFILE=/run/install-gentoo.pid
+live_swap() {   # live_swap on|off - the swap partition as swap for the install itself (a small
+    # machine's builds need it): a throwaway random key, the cipher the system uses at boot; gone at
+    # reboot, when the installed system opens the partition with a key of its own. off: a rerun, before
+    # the disk is chosen - a disk with swap on it counts as in use.
+    case "$1" in
+    on)
+        command -v cryptsetup >/dev/null || { echo "no cryptsetup in this live system - the install runs without swap"; return 0; }
+        if cryptsetup open --type plain --batch-mode -c aes-xts-plain64 -s 512 -d /dev/urandom "$SWAPPART" "$INSTALL_SWAP" \
+            && mkswap "/dev/mapper/$INSTALL_SWAP" >/dev/null && swapon "/dev/mapper/$INSTALL_SWAP"; then
+            echo "swap for the install: $SWAP_N GiB on $SWAPPART, encrypted with a throwaway key"
+        else
+            echo "could not use $SWAPPART as swap - the install runs without swap"
+        fi
+        ;;
+    off)
+        [ -e "/dev/mapper/$INSTALL_SWAP" ] || return 0
+        swapoff "/dev/mapper/$INSTALL_SWAP" 2>/dev/null || true
+        cryptsetup close "$INSTALL_SWAP" || die "the swap of an earlier run (/dev/mapper/$INSTALL_SWAP) is still in use"
+        ;;
+    esac
+}
+undo_earlier_run() {   # an earlier run that stopped half way left things in this live system: its swap,
+    # everything mounted at $TARGET (with programs still running in the chroot) and the pool. With
+    # them the disk counts as in use - not in the menu, refused by name. Lets go of them; nothing on
+    # the disk changes. A pool of this name that is not at $TARGET is somebody else's: left alone,
+    # and the check further down stops at it. Not while that run still goes on (another terminal,
+    # tmux): it would lose its disk half way.
+    local p d
+    p="$(cat "$PIDFILE" 2>/dev/null || true)"
+    if [ -n "$p" ] && [ "$p" != "$$" ] && tr '\0' ' ' 2>/dev/null < "/proc/$p/cmdline" | grep -q 'install-gentoo'; then
+        die "install-gentoo.sh is running already (process $p) - in another terminal, or in tmux: tmux attach"
+    fi
+    echo "$$" > "$PIDFILE"
+    if mountpoint -q "$TARGET"; then
+        echo "an earlier run left $TARGET mounted - unmounting it"
+        for p in /proc/[0-9]*; do
+            [ "$(readlink "$p/root" 2>/dev/null)" != "$TARGET" ] || kill "${p#/proc/}" 2>/dev/null || true
+        done
+        sleep 1
+        for d in dev sys proc run; do
+            ! mountpoint -q "$TARGET/$d" || umount -l -R "$TARGET/$d"
+        done
+        umount -R "$TARGET" || die "$TARGET is still in use (above) - reboot the live system and start again"
+    fi
+    live_swap off
+    if [ "$(zpool get -H -o value altroot "$POOL" 2>/dev/null)" = "$TARGET" ]; then
+        echo "an earlier run left the pool $POOL imported - exporting it"
+        zpool export "$POOL" || die "the pool $POOL is still in use - reboot the live system and start again"
+    fi
+}
+cpu_packages() {   # what an Intel processor needs besides linux-firmware: its microcode (AMD's is in
+    # linux-firmware) and the firmware of Intel laptops' sound since about 2018 (silent without it)
+    [ "$(awk '/^vendor_id/ {print $3; exit}' "${CPUINFO:-/proc/cpuinfo}")" != GenuineIntel ] \
+        || echo "sys-firmware/intel-microcode sys-firmware/sof-firmware"
+}
 trap 'echo "FAILED at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 ### Pre-flight checks ###########################################################
 [ "$(id -u)" -eq 0 ] || die "run as root"
 [ -d /sys/firmware/efi ] || die "not booted in UEFI mode"
 command -v sgdisk >/dev/null || die "sgdisk not found"
+command -v zpool >/dev/null || die "zpool not found - is ZFS available on this live CD?"
+undo_earlier_run
 [ -n "$DISK" ] || DISK="$(choose_disk)"
 [ -b "$DISK" ] || die "$DISK is not a block device"
 case "$DISK" in /dev/disk/by-id/*) ;; *) DISK="$(by_id "$(readlink -f "$DISK")")" ;; esac
 [ -z "$(lsblk -no MOUNTPOINTS "$DISK" | tr -d '[:space:]')" ] || die "$DISK has mounted partitions"
-command -v zpool >/dev/null || die "zpool not found - is ZFS available on this live CD?"
 [ -e "/usr/share/zfs/compatibility.d/$POOL_COMPAT" ] || \
     die "compatibility set $POOL_COMPAT not found; available: $(cd /usr/share/zfs/compatibility.d && printf '%s ' *)"
 zpool list "$POOL" >/dev/null 2>&1 && die "a pool named $POOL is already imported; export or destroy it first"
-wget -q --spider "$MIRROR/releases/" || die "no network access to $MIRROR"
+wget -q --spider "$MIRROR/releases/" \
+    || die "cannot reach $MIRROR: no network - or this machine's clock is wrong, which HTTPS refuses (it says $(date '+%F %H:%M %Z'); set it: date -s '2026-12-31 18:00')"
 [ -r /usr/share/openpgp-keys/gentoo-release.asc ] || die "Gentoo release key not found on the live CD"
 
 ask HOSTNAME_NEW "Host name for the new system" '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$' "mylaptop"
@@ -252,11 +311,12 @@ ask USERNAME "Your user name" '^[a-z_][a-z0-9_-]{0,31}$' "alice"
 [ "$VIDEO_CARDS" != auto ] || VIDEO_CARDS="$(detect_video_cards)"
 [[ "$ARC_MAX_GIB" =~ ^(auto|[1-9][0-9]*)$ ]] || die "ARC_MAX_GIB=\"$ARC_MAX_GIB\": a whole number of GiB, or auto"
 [[ "$SWAP_GIB" =~ ^(auto|0|[1-9][0-9]*)$ ]] || die "SWAP_GIB=\"$SWAP_GIB\": a whole number of GiB (0: none), or auto"
+CPU_PACKAGES="$(cpu_packages)"
 read -r RAM_GB ARC_GIB SWAP_N BUILD_JOBS < <(memory_plan "$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)" "$(nproc)")
 
 zfs version
 echo; echo "Host $HOSTNAME_NEW, user $USERNAME, time zone $TIMEZONE, locale $LOCALE"
-echo "Binary packages for $BINHOST_ARCH; VIDEO_CARDS: ${VIDEO_CARDS:-(profile default)}"
+echo "Binary packages for $BINHOST_ARCH; VIDEO_CARDS: ${VIDEO_CARDS:-(profile default)}${CPU_PACKAGES:+; for this processor: $CPU_PACKAGES}"
 if [ "$SWAP_N" -gt 0 ]; then swap_word="a $SWAP_N GiB encrypted swap partition with zswap"
 else swap_word="compressed swap in RAM (zram), no swap partition"; fi
 echo "RAM ${RAM_GB} GB: $swap_word; ZFS cache up to $ARC_GIB GiB; $BUILD_JOBS build jobs"
@@ -305,30 +365,7 @@ partition_disk() {   # EFI, then the swap partition if SWAP_N > 0, then ZFS; set
     fi
     [ -b "$ESP" ] && [ -b "$ZPART" ] || die "partitions $ESP / $ZPART did not appear"
 }
-INSTALL_SWAP=install-swap
-live_swap() {   # live_swap on|off - the swap partition as swap for the install itself (a small
-    # machine's builds need it): a throwaway random key, the cipher the system uses at boot; gone at
-    # reboot, when the installed system opens the partition with a key of its own. off: before the
-    # disk is wiped again (a rerun) - a partition in use keeps the old partition table.
-    case "$1" in
-    on)
-        command -v cryptsetup >/dev/null || { echo "no cryptsetup in this live system - the install runs without swap"; return 0; }
-        if cryptsetup open --type plain --batch-mode -c aes-xts-plain64 -s 512 -d /dev/urandom "$SWAPPART" "$INSTALL_SWAP" \
-            && mkswap "/dev/mapper/$INSTALL_SWAP" >/dev/null && swapon "/dev/mapper/$INSTALL_SWAP"; then
-            echo "swap for the install: $SWAP_N GiB on $SWAPPART, encrypted with a throwaway key"
-        else
-            echo "could not use $SWAPPART as swap - the install runs without swap"
-        fi
-        ;;
-    off)
-        [ -e "/dev/mapper/$INSTALL_SWAP" ] || return 0
-        swapoff "/dev/mapper/$INSTALL_SWAP" 2>/dev/null || true
-        cryptsetup close "$INSTALL_SWAP" || die "the swap of an earlier run (/dev/mapper/$INSTALL_SWAP) is still in use"
-        ;;
-    esac
-}
 step "Wiping and partitioning $DISK"
-live_swap off   # a rerun: the swap of the first run is on the disk about to be wiped
 for p in "$DISK"*; do [ -b "$p" ] && zpool labelclear -f "$p" 2>/dev/null || true; done
 wipefs -af "$DISK"
 sgdisk --zap-all "$DISK"
@@ -427,7 +464,7 @@ zfs mount "$POOL/ROOT/default"
 zfs create -o mountpoint=/home "$POOL/home"
 zfs create "$POOL/home/$USERNAME"
 zfs create -o mountpoint=/var/tmp -o com.sun:auto-snapshot=false "$POOL/scratch"
-# Media and other large files, as on dream: a dataset of its own beside the homes, not under
+# Media and other large files: a dataset of its own beside the homes, not under
 # gentoo/home (files/sanoid.conf names it); 1 MiB records suit large files. The owner is set in the
 # chroot, once the user exists.
 zfs create -o mountpoint=/home/storage -o recordsize=1M "$POOL/storage"
@@ -495,7 +532,7 @@ sys-apps/systemd-utils boot kernel-install
 # fwupd: the uefi plugin is what offers BIOS updates (off by default)
 sys-apps/fwupd uefi
 EOF
-# Trims carried over from your VMs (small packages: no effect on binary packages elsewhere)
+# Small trims (no effect on binary packages elsewhere)
 portage_conf package.use trims <<'EOF'
 app-admin/sudo -sendmail
 sys-apps/shadow -cracklib
@@ -565,6 +602,7 @@ chroot "$TARGET" /usr/bin/env -i \
     HOME=/root TERM="${TERM:-xterm}" PATH=/usr/sbin:/usr/bin:/sbin:/bin \
     POOL="$POOL" USERNAME="$USERNAME" LOCALE="$LOCALE" \
     DISK_DEV="$(readlink -f "$DISK")" SWAP_PARTUUID="$SWAP_PARTUUID" \
+    CPU_PACKAGES="$CPU_PACKAGES" \
     /bin/bash -s <<'CHROOT'
 set -Eeuo pipefail
 trap 'echo "FAILED (chroot) at line $LINENO: $BASH_COMMAND" >&2' ERR
@@ -609,6 +647,8 @@ grep -qw 'guru' <<<"$repos" || eselect repository enable guru
 retry emaint sync -r guru
 
 step "Installing kernel, ZFS, firmware, ZFSBootMenu and base tools"
+# (CPU_PACKAGES: Intel's microcode and sound firmware on an Intel machine, else empty)
+# shellcheck disable=SC2086   # a list of packages
 retry emerge --quiet-build=y --noreplace \
     sys-kernel/linux-firmware sys-kernel/gentoo-kernel-bin \
     sys-fs/zfs sys-kernel/dracut sys-boot/zfsbootmenu sys-boot/efibootmgr \
@@ -619,7 +659,7 @@ retry emerge --quiet-build=y --noreplace \
     app-shells/bash-completion sys-process/lsof sys-process/htop sys-process/atop sys-apps/pciutils \
     sys-apps/lshw app-admin/logrotate sys-apps/bolt sys-fs/sanoid sys-apps/fwupd \
     net-wireless/iw net-wireless/hostapd net-dns/dnsmasq media-gfx/qrencode \
-    ${SWAP_PARTUUID:+sys-fs/cryptsetup}   # the swap partition's encryption (dmcrypt service)
+    $CPU_PACKAGES ${SWAP_PARTUUID:+sys-fs/cryptsetup}   # cryptsetup: the swap partition (dmcrypt service)
 
 step "System files of this project (deploy, group base)"
 # After the packages, so sanoid.conf and ZFSBootMenu's config.yaml replace the packages' examples
@@ -781,8 +821,8 @@ Next:
   1. Make sure Secure Boot is disabled, then reboot and remove the USB stick.
   2. ZFSBootMenu asks for the pool passphrase once, then boots $POOL/ROOT/default.
   3. Log in as $USERNAME (root is locked; use sudo). Connect Wi-Fi with: sudo nmtui
-  4. After any ZFS (or kernel) update, run: sudo update-zbm
-     Never run 'zpool upgrade' before ZFSBootMenu has been rebuilt.
+  4. After a ZFS or kernel update by hand (emerge), run: sudo update-zbm (world-update does it
+     itself). Never run 'zpool upgrade' before ZFSBootMenu has been rebuilt.
   5. Tor runs from boot, a SOCKS proxy at 127.0.0.1:9050 for apps you point at it
      (off: sudo rc-update del tor default)
   6. For the desktop: cd ~/$CHECKOUT_NAME && sudo bash install-unity.sh   (this checkout, copied there)
