@@ -23,12 +23,15 @@ started_from_it() {   # the image there now started this very boot: it was built
     [ -n "$entry" ] && printf '%s\n' "$entries" | grep -q "^Boot$entry\*\{0,1\} ZFSBootMenu"
 }
 if started_from_it; then
-    cp "$image" "$fallback.new"; mv -f "$fallback.new" "$fallback"
+    cp "$image" "$fallback.new"; sync -f "$fallback.new"; mv -f "$fallback.new" "$fallback"; sync -f "$fallback"
     echo "fallback: the image this boot started from ($fallback)"
 elif [ -f "$fallback" ]; then
     echo "fallback: left as it is ($fallback) - not known that this boot started from the image there now"
 fi
+# (generate-zbm writes beside the old image and renames; sync: the EFI partition is FAT, which would
+# keep the data in memory for up to half a minute after the name is there)
 generate-zbm --kernel "/boot/vmlinuz-$kver" --kver "$kver" --prefix vmlinuz
+sync -f "$image"
 [ -f "$fallback" ] || { cp "$image" "$fallback"; echo "fallback: none yet - the new image ($fallback)"; }
 echo "ZFSBootMenu built with kernel $kver: $image"
 # What it was built from, as world-update's versions() names them: world-update rebuilds it whenever

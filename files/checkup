@@ -184,6 +184,11 @@ if [ -s "$ROOT/var/lib/update-zbm/versions" ]; then
         look=1
     fi
 fi
+# world-update cut short (a freeze, an empty battery): ZFSBootMenu still boots the kernel that ran then
+root_ds="$(findmnt -n -o SOURCE / 2>/dev/null)"
+case "$(zfs get -H -o value org.zfsbootmenu:kernel "$root_ds" 2>/dev/null)" in
+    "/boot/vmlinuz-"*) echo "the last world-update was cut short: ZFSBootMenu boots the kernel from before it until a run finishes - sudo world-update"; look=1 ;;
+esac
 # What needs a restart: Gentoo, unlike Ubuntu, says nothing when an update takes effect only at
 # the next boot, and a running program keeps the old copy of a library replaced under it. A
 # reboot: the newest kernel (ZFSBootMenu boots it) is not the running one; the running kernel's

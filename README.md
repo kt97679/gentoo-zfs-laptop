@@ -273,8 +273,7 @@ version) need pinning again.
   asks whether to go on with the repositories as they are), snapshots the system (not the homes:
   rolling back an update from ZFSBootMenu leaves your files alone), updates everything, rebuilds
   ZFSBootMenu whenever the kernel or ZFS differs from what it was last built from (so a run that
-  stopped early is made good by the next; one that leaves a new kernel without its ZFS module, which
-  would not start, says so), removes old kernels and unneeded packages, and ends
+  stopped early is made good by the next), removes old kernels and unneeded packages, and ends
   with what wants a look: configuration files to merge, news, security advisories, any log over 50
   MB in `/var/log` or the homes that nothing trims, how big atop's history grows, whether every
   machine on a backup drive plugged in now was backed up within a day ("backups:"), each ZFS pool
@@ -329,6 +328,12 @@ version) need pinning again.
   `net-check` says so when it sees that - they still work there, only slower.
   The daily sync skips a network it cannot use and says why in `/var/log/portage-sync.log`; Brave's
   and EiskaltDC++'s plugins give up after a minute without an answer instead of holding up the update.
+- **An update cut short** (a failed build, a freeze, an empty battery) leaves a laptop that starts:
+  from its snapshot to its end, `world-update` has ZFSBootMenu boot the kernel that is running, and
+  gives the boot to the new one in a single step once that kernel's startup image is complete. Run
+  `sudo world-update` again to finish. If the half-updated system misbehaves, go back to the snapshot
+  from before the update: press Esc during ZFSBootMenu's countdown, Ctrl+S, pick the newest
+  `pre-update` one, Ctrl+X, give the copy a name, and boot it. Your home is not touched.
 - **If ZFSBootMenu itself does not start** after an update (a black screen before the passphrase
   prompt): open the firmware's boot menu (F12 on a ThinkPad) and pick the internal disk instead of
   *ZFSBootMenu*. That starts the fallback, the last ZFSBootMenu that is known to have started this

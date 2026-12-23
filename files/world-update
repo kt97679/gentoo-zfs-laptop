@@ -14,9 +14,9 @@
 #   4. snapshots the root dataset (pre-update-DATE) - roll back from ZFSBootMenu if the update
 #      breaks the system. When the run ends, however it ends (done, declined, failed, Ctrl-C),
 #      that snapshot is removed again if emerge merged and removed nothing, and only the newest 5
-#      pre-update snapshots are kept. sanoid's own snapshots (autosnap_*) are not touched. A run
-#      that stops early also says so when it leaves a new kernel that would not start (no ZFS module
-#      in its initramfs), and how to boot the old one;
+#      pre-update snapshots are kept. sanoid's own snapshots (autosnap_*) are not touched. From here
+#      to the end ZFSBootMenu boots the running kernel by default (pin_kernel, below): a run cut
+#      short anywhere, by a power cut too, leaves a kernel that starts;
 #   5. updates @world (and @ehooks-rebuild with the gentoo-unity7 overlay) - emerge asks first;
 #      builds are quiet (one line a package; a failed build's log is printed whole, Portage's
 #      default), so this log stays small - a run that compiled webkit-gtk loud made it 106 MB;
@@ -252,22 +252,61 @@ settle_snapshot() (   # drop this run's snapshot if nothing was merged or remove
     mapfile -t old < <(zfs list -H -t snapshot -o name -s creation "$root_ds" | grep '@pre-update-' | head -n "-$KEEP_SNAPSHOTS")
     for s in "${old[@]}"; do zfs destroy "$s" && echo "removed old $s"; done
 )
-unbootable_kernel() (   # a run that stopped early may have installed a kernel before its ZFS module was built:
-    # its initramfs cannot open the pool, and ZFSBootMenu boots the newest kernel by default. Say so.
-    trap - ERR; set +e
-    kver="$(newest_kernel)" running="$(uname -r)"
-    if [ -z "$kver" ] || [ "$kver" = "$running" ]; then exit 0; fi
+# Which kernel boots changes in one step, at the end. The kernel, its ZFS module and its initramfs come
+# from several packages, and ZFSBootMenu boots the newest kernel it finds: a run cut short in between
+# (a failed build, a freeze, an empty battery) used to leave one that cannot open the pool as the
+# default. So before the update ZFSBootMenu is told to boot the running kernel (pin_kernel: the
+# property org.zfsbootmenu:kernel of the root dataset), and only once the newest kernel's initramfs
+# holds the ZFS module is that taken back (settle_kernel) - one ZFS transaction, on the disk after
+# everything the update wrote before it. Our value begins with /boot/; ZFSBootMenu's own menu (Ctrl+K,
+# a default kernel) writes the bare name, and a kernel chosen there is left alone.
+KERNEL_PROP=org.zfsbootmenu:kernel
+pinned() { zfs get -H -o value "$KERNEL_PROP" "$root_ds" 2>/dev/null || true; }
+pin_kernel() {
+    local running; running="$(uname -r)"
+    case "$(pinned)" in
+        -|"/boot/vmlinuz-"*) ;;
+        *) echo "ZFSBootMenu's default kernel was chosen by hand - left as it is"; return 0 ;;
+    esac
+    if [ ! -e "/boot/vmlinuz-$running" ] || [ ! -e "/boot/initramfs-$running.img" ]; then
+        echo "the running kernel $running is not in /boot - ZFSBootMenu boots the newest, as always"; return 0
+    fi
+    if zfs set "$KERNEL_PROP=/boot/vmlinuz-$running\$" "$root_ds"; then
+        echo "until this run has checked the newest kernel, ZFSBootMenu boots the running one, $running"
+    else
+        echo "WARNING: could not tell ZFSBootMenu to boot $running meanwhile - do not reboot before this run is done"
+    fi
+}
+settle_kernel() (   # however the run ends: the newest kernel is ready - ZFSBootMenu boots it; else say what it boots
+    trap - ERR; set +e   # (a subshell: these stay inside)
+    running="$(uname -r)" kver="$(newest_kernel)" pin="$(pinned)"
+    [ -n "$kver" ] || exit 0
     listing="$(lsinitrd "/boot/initramfs-$kver.img" 2>/dev/null)"
-    ! grep -q '/zfs\.ko' <<<"$listing" || exit 0
-    step "Kernel $kver would not start"
-    echo "Its initramfs has no ZFS module, and ZFSBootMenu boots the newest kernel by default. Fix what"
-    echo "stopped this run (above) and run world-update again before you reboot. If you must reboot first:"
-    echo "press Esc during ZFSBootMenu's countdown, then Ctrl+K, and choose $running."
+    if grep -q '/zfs\.ko' <<<"$listing"; then
+        case "$pin" in "/boot/vmlinuz-"*)
+            zfs inherit "$KERNEL_PROP" "$root_ds" && echo "ZFSBootMenu boots the newest kernel again: $kver" ;;
+        esac
+        exit 0
+    fi
+    step "Kernel $kver is not ready"
+    echo "Its initramfs has no ZFS module, so it could not open the pool."
+    if [ "$kver" = "$running" ]; then
+        echo "It is the running kernel: do not reboot. Fix what stopped this run (above) and run world-update"
+        echo "again. If you must reboot first: press Esc during ZFSBootMenu's countdown, then Ctrl+S, pick"
+        echo "${snap##*/}, Ctrl+X, name the copy and boot it."
+    elif [ "$pin" = "/boot/vmlinuz-$running\$" ]; then
+        echo "A reboot is safe: ZFSBootMenu keeps booting $running until a run of world-update finishes $kver."
+        echo "Fix what stopped this one (above) and run it again."
+    else
+        echo "Fix what stopped this run (above) and run world-update again before you reboot. If you must reboot"
+        echo "first: press Esc during ZFSBootMenu's countdown, then Ctrl+K, and choose $running."
+    fi
 )
 snap="$root_ds@pre-update-$(date +%Y%m%d-%H%M%S)"
 zfs snapshot "$snap"
-trap 'settle_snapshot; unbootable_kernel' EXIT   # however the run ends; a finished run settles before its report
+trap 'settle_snapshot; settle_kernel' EXIT   # however the run ends; a finished run settles before its report
 echo "created $snap (to undo the update: boot this snapshot from ZFSBootMenu)"
+pin_kernel
 
 step "Updating @world"
 sets=(@world)
@@ -351,7 +390,7 @@ eclean-dist --deep || late+=("eclean-dist failed (above) - old source files stay
 eclean-pkg --deep || late+=("eclean-pkg failed (above) - old binary packages stay")
 
 run_plugins after-update
-trap - EXIT; settle_snapshot
+trap - EXIT; settle_snapshot; settle_kernel
 
 step "Restarting services that run replaced files"
 restart_services
