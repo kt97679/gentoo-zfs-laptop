@@ -1,0 +1,16 @@
+#!/bin/sh
+# /etc/local.d/restart-keys.start - at boot: left Ctrl + left Alt + Delete, held for 3 seconds,
+# restarts the laptop cleanly even when the display is frozen (deployed by ./deploy, group base).
+# The kernel itself watches for these keys, below the graphical session, which holds the keyboard:
+# a frozen session leaves plain Ctrl+Alt+Del without an answer. The kernel then runs /sbin/reboot -
+# services and file systems closed in order. Pressed again after that, it restarts at once, closing
+# nothing (when the clean way hangs too). A short Ctrl+Alt+Del stays the desktop's.
+# It needs no SysRq key: on a P14s Gen 5 AMD neither Fn+PrtSc nor Fn+S was of use as one.
+# The kernel's SysRq driver does it (drivers/tty/sysrq.c: reset_seq, key codes as in
+# /usr/include/linux/input-event-codes.h); it is off when kernel.sysrq is 0.
+P="${RESTART_KEYS_PARAMS:-/sys/module/sysrq/parameters}"   # (tests point it elsewhere)
+if echo 3000 > "$P/sysrq_downtime_ms" && echo 29,56,111 > "$P/reset_seq"; then
+    echo "restart-keys: left Ctrl + left Alt + Delete held for 3 s restarts cleanly"
+else
+    echo "restart-keys: this kernel does not take them ($P)" >&2; exit 1
+fi
