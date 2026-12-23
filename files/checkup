@@ -117,26 +117,28 @@ else
 fi
 # atop trims its own logs after ATOP_DAYS (read here as atop.daily reads it), so what matters is
 # their size: the recent full days' average (today's file still grows) and that times the days
-# kept. Planned: about 13 MB a day (files/atop.default); much more means something starts
-# processes all the time - each one is a record in every sample (12-04: byobu's status bar at
-# its 1 s refresh, 140 a second, 300 MB a day).
+# kept. With one sample a minute a quiet desktop makes about 13 MB a day, a busy one 130-150
+# (12-22: browsers with many tabs - 780 processes and 2,000 active threads, each a record in every
+# sample); past 200 something starts processes all the time (12-04: byobu's status bar at its 1 s
+# refresh, 140 a second, 300 MB a day). Other sampling intervals: in proportion.
 if [ -d /var/log/atop ]; then
     # shellcheck disable=SC1091   # atop's settings, deployed with this script
     atop_size="$(set +eu   # (a subshell: this stays inside)
         . /etc/default/atop >/dev/null 2>&1
         keep="${LOGGENERATIONS:-28}"; [[ "$keep" =~ ^[0-9]+$ ]] || keep=28
+        every="${LOGINTERVAL:-60}"; [[ "$every" =~ ^[1-9][0-9]*$ ]] || every=60
         find /var/log/atop -maxdepth 1 -type f -regextype posix-extended -regex '.*/atop_[0-9]{8}' \
             ! -name "atop_$(date +%Y%m%d)" -printf '%f %s\n' 2>/dev/null | sort | tail -n 7 |
-        awk -v keep="$keep" '
+        awk -v keep="$keep" -v every="$every" '
             function sz(m) { return m >= 1024 ? sprintf("%.1f GB", m / 1024) : sprintf("%d MB", m) }
             { s += $2; n++ }
             END { if (!n) exit
                   day = s / n / 1048576; all = day * keep
                   printf "atop\047s logs: %s a day lately, about %s with the %d days atop keeps", sz(day), sz(all), keep
-                  if (all > 2048) printf " - more than planned (13 MB a day): see what starts so many processes (atopsar -P, clones/s), or lower ATOP_INTERVAL or ATOP_DAYS in local.conf"
+                  if (day * every / 60 > 200) printf " - more than a busy desktop makes (150 MB a day): see what starts so many processes (atopsar -P, clones/s)"
                   print "" }')"
     [ -z "$atop_size" ] || echo "$atop_size"
-    case "$atop_size" in *"more than planned"*) look=1 ;; esac
+    case "$atop_size" in *"more than a busy desktop"*) look=1 ;; esac
 fi
 # A host whose backups fail says nothing anywhere else (12-04: four machines for six days - root's
 # known_hosts is empty on a new install); backupctl --check names each one over a day old.

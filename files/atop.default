@@ -1,10 +1,10 @@
 # /etc/default/atop - atop's recorder (deployed by ./deploy, group base) instead of sys-process/atop's
-# own copy, which Portage leaves out (/etc/portage/env/own-configs.conf). Read only by /usr/share/atop/atop.daily, which the atop
-# service (OpenRC) and /etc/cron.d/atop run. One sample a minute - upstream's 600 s misses an episode
-# of a few minutes - kept 28 days; about 10 KB a sample at 450 processes (13 MiB a day), more when
-# programs start and end all the time (each is a record: byobu's 1 s status refresh made it 300 MB
-# a day); world-update reports the size. Both are settings of this machine: ATOP_INTERVAL and
-# ATOP_DAYS in local.conf.
+# own copy, which Portage leaves out (/etc/portage/env/own-configs.conf). Read only by
+# /usr/share/atop/atop.daily, which the atop service (OpenRC) and /etc/cron.d/atop run. One sample a
+# minute - upstream's 600 s misses an episode of a few minutes - kept 28 days: about 13 MB a day on a
+# quiet desktop, 130-150 with many browser tabs (each process and each active thread is a record in
+# every sample), more when programs start and end all the time; world-update reports the size. Both
+# are settings of this machine: ATOP_INTERVAL and ATOP_DAYS in local.conf.
 # Replay: atop -r /var/log/atop/atop_YYYYMMDD -b HH:MM  (m memory, c command lines, t/T step)
 # local_setting NAME DEFAULT PATTERN - this machine's NAME from /usr/local/etc/local.conf
 # (local.conf in the checkout, installed by ./deploy; local.conf.example explains

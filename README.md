@@ -354,7 +354,8 @@ version) need pinning again.
 - **When something eats memory or CPU** (a browser tab, say): atop records every process once a
   minute and keeps 28 days in `/var/log/atop`. Replay a moment afterwards with
   `atop -r /var/log/atop/atop_20261118 -b 14:20`, then `m` for memory, `c` for command lines, `t`
-  and `T` to step. Its history takes some 15-50 MB a day (world-update's report says how much);
+  and `T` to step. Its history takes some 15 MB a day on a quiet desktop, up to 150 with many
+  browser tabs (world-update's report says how much; `ATOP_DAYS` in `local.conf` keeps fewer days);
   far more means something starts programs all the time: `atopsar -r FILE -P` shows how many a
   second, and this which ones:
   `atop -r FILE -b HH:MM -e HH:MM -P PRG | awk '$9 == "E" {print $8}' | sort | uniq -c | sort -rn | head`.
