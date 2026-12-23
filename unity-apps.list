@@ -39,9 +39,8 @@ media-fonts/noto media-fonts/noto-emoji   # wide script coverage and colour emoj
 # media-video/mplayer
 # media-gfx/simple-scan          # scanning
 # net-p2p/transmission           # torrents
-# EiskaltDC++ (Direct Connect): net-p2p/eiskaltdcpp was removed from Gentoo in 2025 (unmaintained,
-#   build bugs) - not installable from here; container, local ebuild or another client undecided
+# Brave and EiskaltDC++ (Direct Connect) are not from here: sudo ./deploy --group brave (or
+#   eiskaltdcpp), then sudo world-update - README, Phase 5
 # unity-extra/unity-tweak-tool   # extra Unity settings: launcher, panel, themes
 # gnome-extra/gnome-system-monitor
 # app-crypt/seahorse             # GUI for saved passwords and SSH/GPG keys
-# sys-process/htop

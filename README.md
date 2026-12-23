@@ -10,7 +10,8 @@ Unity overlay patches are always built from source.
 Source: <https://github.com/kt97679/gentoo-zfs-laptop> (MIT license, see `LICENSE`).
 
 They were written for, and so far tested only on, a ThinkPad P14s Gen 5 (AMD). Other x86-64 UEFI
-laptops should work - CPU level and graphics drivers are detected - but have not been tried.
+laptops should work - CPU level, graphics drivers and what an Intel processor needs (its microcode,
+the sound firmware) are detected - but have not been tried.
 
 **Status (December 2026):** in daily use on that laptop since late November 2026. Five clean
 installs so far, the last on 2026-11-04; the installers' changes since then were tested piece by
@@ -42,7 +43,8 @@ not on real hardware.
 - **Network:** wired or Wi-Fi during the whole install. It downloads from Gentoo's mirrors and
   binary host, GitHub (the Unity overlay), the vendors of some listed apps (Chrome, Zoom) and,
   later, for Tribler's image (if you keep it): GitHub (Tribler's release), Docker Hub (the
-  Ubuntu base) and Ubuntu's archive. The install stops at the first failed download.
+  Ubuntu base) and Ubuntu's archive. When a download fails, the install asks whether to try
+  again, or (at its start, before the chroot) stops - then run it again.
 - **Memory:** 4 GB and up; the installer sizes things from the RAM. The ZFS read cache gets a
   quarter of it (1 to 8 GiB), builds one job per 2 GB. From 16 GB: compressed swap in RAM (zram),
   no swap partition. Under 16 GB: a swap partition of twice the RAM (at most 16 GiB) between the
@@ -167,8 +169,8 @@ not on real hardware.
 
 A download that fails once the install is in its chroot (a dropped connection, a mirror that
 is away) does not end the install: it asks whether to try again (`r`), open a shell first (`s`;
-`exit` comes back) or stop (`q`). To start the base install over, run `install-gentoo.sh` again;
-if the pool is still imported, `zpool export gentoo` first.
+`exit` comes back) or stop (`q`). To start the base install over, run `install-gentoo.sh` again: it
+lets go of what the earlier run left mounted, and erases the disk once more.
 
 ## Phase 3 - first boot (text console)
 
@@ -271,7 +273,8 @@ version) need pinning again.
   asks whether to go on with the repositories as they are), snapshots the system (not the homes:
   rolling back an update from ZFSBootMenu leaves your files alone), updates everything, rebuilds
   ZFSBootMenu whenever the kernel or ZFS differs from what it was last built from (so a run that
-  stopped early is made good by the next), removes old kernels and unneeded packages, and ends
+  stopped early is made good by the next; one that leaves a new kernel without its ZFS module, which
+  would not start, says so), removes old kernels and unneeded packages, and ends
   with what wants a look: configuration files to merge, news, security advisories, any log over 50
   MB in `/var/log` or the homes that nothing trims, how big atop's history grows, whether every
   machine on a backup drive plugged in now was backed up within a day ("backups:"), each ZFS pool
@@ -299,9 +302,10 @@ version) need pinning again.
   in `local.conf`); so a fix in OpenSSL reaches sshd without a reboot (Gentoo's sshd script checks
   its configuration before it stops the running one, and open SSH sessions stay). Never D-Bus,
   elogind, udev or the display manager, whose restart would end your desktop session: those, and
-  the rest, are named in the report (a reboot, or `sudo rc-service NAME restart`). The package tree also syncs once a day by itself. Its
-  log, `/var/log/world-update.log`, starts afresh each month (or past 20 MB), the six before kept
-  compressed; Portage's logs rotate too.
+  the rest, are named in the report (a reboot, or `sudo rc-service NAME restart`). The package tree
+  also syncs once a day by itself (cron's daily and monthly jobs run only on the charger). The log
+  of `world-update`, `/var/log/world-update.log`, starts afresh each month (or past 20 MB), the six
+  before kept compressed; Portage's logs rotate too.
   After each daily sync (also one in which a repository failed) and each `world-update`, the
   number of updates waiting is counted again (`sudo updates-count` counts now). New versions of
   Brave and EiskaltDC++ are not in it: `world-update` finds them when it runs. byobu can show it as Ubuntu's byobu does - `12!`, or `12!!`
@@ -325,6 +329,11 @@ version) need pinning again.
   `net-check` says so when it sees that - they still work there, only slower.
   The daily sync skips a network it cannot use and says why in `/var/log/portage-sync.log`; Brave's
   and EiskaltDC++'s plugins give up after a minute without an answer instead of holding up the update.
+- **If ZFSBootMenu itself does not start** after an update (a black screen before the passphrase
+  prompt): open the firmware's boot menu (F12 on a ThinkPad) and pick the internal disk instead of
+  *ZFSBootMenu*. That starts the fallback, the last ZFSBootMenu that is known to have started this
+  laptop - `update-zbm` never replaces it with the one just built. From there boot as usual (an
+  older kernel, or a snapshot from before the update, if the new kernel is the trouble).
 - **Never run `zpool upgrade`** until ZFSBootMenu has been rebuilt for the new ZFS
   (`sudo update-zbm`; `world-update` does it for you): an older ZFSBootMenu cannot open an
   upgraded pool, and the laptop would not boot.
@@ -357,7 +366,7 @@ version) need pinning again.
   months. (Every snapshot exists on all of `/`, `/home`, your home and `/home/storage`, which the
   USB backups need when they copy sanoid's snapshots: those from one moment.) `/var/tmp` and the
   container storage are not snapshotted.
-  Snapshots you take yourself (steps 14 and 26) are never pruned: they keep the space of what has
+  Snapshots you take yourself (steps 14 and 27) are never pruned: they keep the space of what has
   changed since, until you remove them with `sudo zfs destroy -r gentoo@<name>`.
 - **Backups to USB drives**: `backupctl` keeps snapshot backups of `/home`, `/etc` and
   `/usr/local/etc` (where `local.conf` lives; skipped on a machine without it) - this
@@ -373,7 +382,8 @@ version) need pinning again.
   another (on btrfs a read-only snapshot each, on ext4 or xfs hard-linked copies; older ones
   thinned out). `backupctl --list` shows the directories, their machines and newest backups, and
   marks OLD a machine with no backup for over a day - its backups fail, or the drive was away;
-  world-update's report says so too ("backups:"). `sudo backupctl --remove DIR` forgets one (its
+  world-update's report says so too ("backups:"), and with no backup drive plugged in how long ago
+  this laptop was last backed up: OLD past a week. `sudo backupctl --remove DIR` forgets one (its
   backups stay). Logs: `/var/log/backupctl.log` (the last run that found a drive), each
   machine's in `/var/log/backup-host`.
 - **Battery** (laptops with charge thresholds, such as ThinkPads): on a dock - any Thunderbolt

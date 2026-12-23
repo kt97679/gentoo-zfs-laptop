@@ -1,7 +1,8 @@
 #!/bin/sh
 # Sync the Gentoo tree and all overlays once a day (rsync, verified by Gentoo's signed
 # MetaManifest). Waits up to 5 minutes for the network, e.g. right after waking up. cronie's anacron
-# runs /etc/cron.daily once a day whenever the laptop is on (a fixed time would be missed asleep).
+# runs /etc/cron.daily once a day when the laptop is on and on AC (a fixed time would be missed
+# asleep; on battery it waits: ANACRON_RUN_ON_BATTERY_POWER=yes in /etc/default/anacron changes that).
 # Then net-check, for networks you do not control: when the network cannot be used (a sign-in
 # page in the way, DNS lost, HTTPS intercepted), the sync is skipped and the log says why; when it
 # blocks rsync, the Gentoo tree comes over HTTPS (emerge-webrsync, a signed snapshot) and the other
