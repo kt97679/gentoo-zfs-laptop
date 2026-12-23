@@ -361,6 +361,12 @@ version) need pinning again.
   While it happens: Brave's own task manager (Shift+Esc) names the tab; if the desktop no longer
   responds, Ctrl+Alt+F2 gives a text console outside the desktop's memory cap - log in, run
   `htop`, kill only the top process.
+- **When the display freezes** but the laptop runs on (no mouse, no text console, music still
+  playing), restart it cleanly from the keyboard instead of holding the power button: hold Alt, tap
+  PrtSc (the SysRq key; on some ThinkPads Fn+S), tap R, let go - that takes the keyboard back from
+  the frozen session - then Ctrl+Alt+Del. Services stop and file systems are closed in order; give it
+  two minutes. Only if it is still on then, hold the power button: ZFS itself survives that, a
+  program may lose what it had not saved.
 - **SSH** takes keys only (`/etc/ssh/sshd_config.d/10-keys-only.conf`); passwords are refused over
   the network. Another computer's key goes into `~/.ssh/authorized_keys` from a session that
   already works, or at the laptop itself.
