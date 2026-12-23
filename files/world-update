@@ -14,7 +14,9 @@
 #   4. snapshots the root dataset (pre-update-DATE) - roll back from ZFSBootMenu if the update
 #      breaks the system. When the run ends, however it ends (done, declined, failed, Ctrl-C),
 #      that snapshot is removed again if emerge merged and removed nothing, and only the newest 5
-#      pre-update snapshots are kept. sanoid's own snapshots (autosnap_*) are not touched;
+#      pre-update snapshots are kept. sanoid's own snapshots (autosnap_*) are not touched. A run
+#      that stops early also says so when it leaves a new kernel that would not start (no ZFS module
+#      in its initramfs), and how to boot the old one;
 #   5. updates @world (and @ehooks-rebuild with the gentoo-unity7 overlay) - emerge asks first;
 #      builds are quiet (one line a package; a failed build's log is printed whole, Portage's
 #      default), so this log stays small - a run that compiled webkit-gtk loud made it 106 MB;
@@ -250,9 +252,21 @@ settle_snapshot() (   # drop this run's snapshot if nothing was merged or remove
     mapfile -t old < <(zfs list -H -t snapshot -o name -s creation "$root_ds" | grep '@pre-update-' | head -n "-$KEEP_SNAPSHOTS")
     for s in "${old[@]}"; do zfs destroy "$s" && echo "removed old $s"; done
 )
+unbootable_kernel() (   # a run that stopped early may have installed a kernel before its ZFS module was built:
+    # its initramfs cannot open the pool, and ZFSBootMenu boots the newest kernel by default. Say so.
+    trap - ERR; set +e
+    kver="$(newest_kernel)" running="$(uname -r)"
+    if [ -z "$kver" ] || [ "$kver" = "$running" ]; then exit 0; fi
+    listing="$(lsinitrd "/boot/initramfs-$kver.img" 2>/dev/null)"
+    ! grep -q '/zfs\.ko' <<<"$listing" || exit 0
+    step "Kernel $kver would not start"
+    echo "Its initramfs has no ZFS module, and ZFSBootMenu boots the newest kernel by default. Fix what"
+    echo "stopped this run (above) and run world-update again before you reboot. If you must reboot first:"
+    echo "press Esc during ZFSBootMenu's countdown, then Ctrl+K, and choose $running."
+)
 snap="$root_ds@pre-update-$(date +%Y%m%d-%H%M%S)"
 zfs snapshot "$snap"
-trap settle_snapshot EXIT   # however the run ends; a finished run settles before its report
+trap 'settle_snapshot; unbootable_kernel' EXIT   # however the run ends; a finished run settles before its report
 echo "created $snap (to undo the update: boot this snapshot from ZFSBootMenu)"
 
 step "Updating @world"
@@ -283,7 +297,7 @@ if [ "$built_for" != "$after" ]; then
     kver="$(newest_kernel)"
     [ -n "$kver" ] || die "no installed kernel found in /boot"
     listing="$(lsinitrd "/boot/initramfs-$kver.img")"   # captured first: grep -q in a pipe trips pipefail
-    grep -q '/zfs\.ko' <<<"$listing" || die "zfs module missing from /boot/initramfs-$kver.img - do not reboot"
+    grep -q '/zfs\.ko' <<<"$listing" || die "zfs module missing from /boot/initramfs-$kver.img"
     # A pool key file there is a leak, not a boot problem (the key comes from ZFSBootMenu, in RAM):
     # reported below, the run goes on.
     initramfs_keys="$(grep -oE 'etc/zfs/[^ ]*\.key$' <<<"$listing" | paste -sd' ' || true)"
