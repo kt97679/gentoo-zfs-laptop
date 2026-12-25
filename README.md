@@ -183,6 +183,9 @@ lets go of what the earlier run left mounted, and erases the disk once more.
 12. Wi-Fi: `sudo nmtui`. Wired works by itself.
 13. Thunderbolt dock, if you have one: `boltctl list`. If it shows as not stored, run
     `sudo boltctl enroll --policy auto <uuid>`.
+    A keyboard on the dock also works in ZFSBootMenu, for the passphrase: its image has the
+    Thunderbolt driver, and lets the dock in by itself where the IOMMU protects the memory from it
+    (`cat /sys/bus/thunderbolt/devices/domain*/iommu_dma_protection` prints 1).
 14. Take a snapshot to come back to: `sudo zfs snapshot -r gentoo@base-install`.
 
 **Coming from another computer:** restore your home now, before the desktop (its per-user setup

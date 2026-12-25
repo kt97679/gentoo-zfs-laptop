@@ -8,6 +8,7 @@ base     0755  /usr/local/sbin/update-zbm                                       
 base     0644  /etc/dracut.conf.d/zfs.conf                                      files/dracut-zfs.conf
 base     0755  /etc/kernel/postinst.d/90-initramfs-private                     files/initramfs-private
 base     0644  /etc/zfsbootmenu/config.yaml                                     files/zfsbootmenu-config.yaml
+base     0644  /etc/zfsbootmenu/80-thunderbolt.rules                            files/80-thunderbolt.rules
 base     0755  /etc/zfsbootmenu/hooks/load-key.d/50-key-injection               files/zbm-key-injection
 base     0755  /etc/zfsbootmenu/hooks/boot-sel.d/90-key-injection               files/zbm-key-injection
 base     0755  /etc/local.d/zram.start                                          files/zram.start

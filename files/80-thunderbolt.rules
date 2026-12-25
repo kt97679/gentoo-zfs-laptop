@@ -1,0 +1,6 @@
+# /etc/zfsbootmenu/80-thunderbolt.rules (deployed by ./deploy): goes into the ZFSBootMenu image only
+# (config.yaml's DracutFlags), so that a keyboard on a Thunderbolt dock works at the passphrase
+# prompt. In the running system boltd authorizes the dock; the boot menu has no boltd. As there, only
+# where the IOMMU keeps Thunderbolt devices out of the computer's memory. The rule is systemd's own
+# (80-thunderbolt.rules, from 262.3 and 263 on), which dracut takes along from the release after 113.
+ACTION=="add", SUBSYSTEM=="thunderbolt", ATTRS{iommu_dma_protection}=="1", ATTRS{security}=="user", ATTR{authorized}=="0", ATTR{authorized}="1"

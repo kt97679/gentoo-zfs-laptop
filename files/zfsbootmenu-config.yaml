@@ -6,6 +6,13 @@ Global:
   PreHooksDir: /etc/zfsbootmenu/generate-zbm.pre.d
   PostHooksDir: /etc/zfsbootmenu/generate-zbm.post.d
   InitCPIOConfig: /etc/zfsbootmenu/mkinitcpio.conf
+  # a keyboard on a Thunderbolt dock: the driver, and the rule that lets the dock in
+  DracutFlags:
+    - --add-drivers
+    - thunderbolt
+    - --include
+    - /etc/zfsbootmenu/80-thunderbolt.rules
+    - /etc/udev/rules.d/80-thunderbolt.rules
 Components:
   Enabled: false
 EFI:
