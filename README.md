@@ -316,6 +316,15 @@ version) need pinning again.
   second with a few terminals open; every 10 seconds is plenty:
   `echo 'set -g status-interval 10' >> ~/.byobu/.tmux.conf` (`~/.config/byobu/` if that is where
   yours is).
+- **Your shells after a reboot** (optional): add this as the last line of `~/.bashrc`, and every
+  shell in MATE Terminal or byobu that you start from then on notes its folder, its history and the
+  command it is running:
+  `[ -r /usr/local/bin/shell-sessions ] && . /usr/local/bin/shell-sessions`
+  After a reboot (or a freeze) the first terminal says how many shells were open;
+  `shell-sessions restore` opens them again: the same windows and tabs, byobu's windows with their
+  splits, each in its folder, its own commands first in the history. A command that was cut off is
+  typed at the prompt but not started: Enter starts it, Ctrl+U clears it. Shells you left with
+  `exit` or Ctrl+D do not come back. `shell-sessions list` shows what there is.
 - **On a network you do not control** (a hotel, a café, managed apartment Wi-Fi): `net-check`
   (no sudo needed) says whether the network can be used for updates, and if not, why: not
   connected; names not resolving, with each DNS server asked directly - those this machine uses and

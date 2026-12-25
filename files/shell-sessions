@@ -1,0 +1,228 @@
+#!/bin/bash
+# /usr/local/bin/shell-sessions - your shells back after a reboot, a freeze or an empty battery:
+# terminal tabs and byobu (tmux) windows, each in its folder, with its own history at hand and the
+# command that was cut off typed at the prompt, for you to start with Enter or not.
+#
+#   shell-sessions restore   open again what was open when the last session ended
+#   shell-sessions list      show what that would be
+#
+# To have your shells recorded, once, as the last line of ~/.bashrc:
+#   [ -r /usr/local/bin/shell-sessions ] && . /usr/local/bin/shell-sessions
+# Shells started after that keep their state in ~/.local/state/shell-sessions (yours only), written
+# at each prompt and each command; nothing runs in the background. A shell you leave with exit or
+# Ctrl+D is forgotten, and so is a tab closed more than a minute before the others went. ~/.bash_history
+# is used as before. Not recorded: shells of an ssh login, of root, on a text console, and a shell
+# started from another one (that is the first one's command). Commands bash keeps out of its history
+# (typed after a space) are kept out here too.
+_shs_state="${XDG_STATE_HOME:-$HOME/.local/state}/shell-sessions"
+
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+# ============================== read by .bashrc: record this shell ==============================
+_shs_stat() {   # PID -> _shs_f: the fields of /proc/PID/stat from the state on ([3] session, [19] start)
+    local s; { read -r s < "/proc/$1/stat"; } 2>/dev/null || return 1
+    read -ra _shs_f <<< "${s##*) }"
+}
+_shs_line() {   # FILE with the output of "history 1" -> _shs_num, _shs_text (more than one line, too)
+    local s; IFS= read -r -d '' s < "$1"
+    s="${s#"${s%%[0-9]*}"}"; _shs_num="${s%%[!0-9]*}"; _shs_text="${s#"$_shs_num"}"
+    _shs_text="${_shs_text:2}"; _shs_text="${_shs_text%$'\n'}"
+}
+_shs_started() { HISTTIMEFORMAT='' builtin history 1 > "$_shs_dir/running"; }   # PS0: before each command
+_shs_prompt() {
+    if [ -s "$_shs_dir/running" ]; then     # the last command is done: into this shell's own history
+        _shs_line "$_shs_dir/running"
+        [ "$_shs_num" = "$_shs_last" ] || printf '#%s\n%s\n' "$EPOCHSECONDS" "$_shs_text" >> "$_shs_dir/history"
+        _shs_last="$_shs_num"; : > "$_shs_dir/running"
+    fi
+    printf '%s\n' "$PWD" > "$_shs_dir/cwd"
+    [ -z "$TMUX_PANE" ] || command tmux display-message -p -t "$TMUX_PANE" \
+        '#{session_name}|#{window_index}|#{pane_index}|#{window_layout}|#{automatic-rename}|#{window_name}' > "$_shs_dir/tmux" 2>/dev/null
+    case "$_shs_restored" in
+        1)  # the first prompt (bash has read ~/.bash_history by now): this shell's own lines last
+            [ ! -s "$_shs_dir/history" ] || builtin history -r "$_shs_dir/history"
+            _shs_restored=2 _shs_last=""
+            if [ -n "$_shs_cut" ]; then     # the terminal's answer to ESC[5n comes when bash is ready to edit
+                bind -x '"\e[0n": _shs_type'; PS1+='\[\e[5n\]'
+            fi ;;
+        2)  _shs_restored=""; PS1="${PS1%'\[\e[5n\]'}"; bind -r '\e[0n' 2>/dev/null ;;
+    esac
+    if [ -z "$_shs_last" ]; then            # where the history stands before the first command
+        _shs_started; _shs_line "$_shs_dir/running"; _shs_last="${_shs_num:-0}"; : > "$_shs_dir/running"
+    fi
+}
+_shs_type() {   # once: any key function that draws the prompt again would ask, and be called, again
+    READLINE_LINE="$_shs_cut"; READLINE_POINT=${#_shs_cut}; _shs_cut=""
+    bind '"\e[0n": set-mark'
+}
+_shs_exit() {   # left with exit or Ctrl+D: the terminal is still there; closed or killed: it is not
+    if { : < /dev/tty; } 2>/dev/null; then command rm -rf "${_shs_dir:?}"; else printf '%s\n' "$EPOCHSECONDS" > "$_shs_dir/end"; fi
+}
+_shs_begin() {
+    local old="$SHELL_SESSION" boot
+    unset SHELL_SESSION
+    [[ $- == *i* && -z "$_shs_dir" && "$(tty)" == /dev/pts/* && "$EUID" != 0 && -O "$HOME" ]] || return 0
+    [ -z "$SSH_CONNECTION" ] || [ -n "$TMUX_PANE" ] || return 0
+    _shs_stat $$ && [ "${_shs_f[3]}" = $$ ] || return 0
+    read -r boot < /proc/sys/kernel/random/boot_id
+    (umask 077; command mkdir -p "$_shs_state") || return 0
+    _shs_dir="$_shs_state/$EPOCHSECONDS-$$"
+    if [[ "$old" =~ ^[0-9]+-[0-9]+$ ]] && command mv -T "$_shs_state/$old" "$_shs_dir" 2>/dev/null; then
+        _shs_restored=1
+        _shs_cut=""
+        if [ -s "$_shs_dir/running" ]; then
+            _shs_line "$_shs_dir/running"; _shs_cut="$_shs_text"
+            printf '#%s\n%s\n' "$EPOCHSECONDS" "$_shs_cut" >> "$_shs_dir/history"
+            # what ended the session is not typed again
+            [[ "$_shs_cut" =~ ^\ *(sudo\ +)?([a-z/]*/)?(reboot|poweroff|halt|shutdown|openrc-shutdown|loginctl|shell-sessions)([^a-z-]|$) ]] && _shs_cut=""
+        fi
+        local dir; IFS= read -r dir 2>/dev/null < "$_shs_dir/cwd"
+        [ -z "$dir" ] || builtin cd -- "$dir" 2>/dev/null || echo "shell-sessions: no folder $dir any more"
+        command rm -f "$_shs_dir/end" "$_shs_dir/running" "$_shs_dir/tmux"
+    else
+        command mkdir -m 700 "$_shs_dir" || { _shs_dir=""; return 0; }
+    fi
+    (umask 077; printf '%s\n' "$boot" $$ "${_shs_f[19]}" "${TMUX_PANE:+tmux}" "${WINDOWID:-0}" > "$_shs_dir/shell"
+        : >> "$_shs_dir/history"; : > "$_shs_dir/running"; printf '%s\n' "$PWD" > "$_shs_dir/cwd"; : > "$_shs_dir/tmux")
+    PROMPT_COMMAND+=(_shs_prompt)           # last: .bashrc's own come first
+    PS0+='${_shs_dir:+$(_shs_started)}'     # (byobu exports PS0: nothing in a shell without the folder)
+    [ -n "$(trap -p EXIT)" ] || trap _shs_exit EXIT
+    # once per boot: say that there is something to bring back
+    if [ -z "$_shs_restored" ] && { ! read -r old < "$_shs_state/boot" || [ "$old" != "$boot" ]; } 2>/dev/null; then
+        printf '%s\n' "$boot" > "$_shs_state/boot"
+        /bin/bash "${BASH_SOURCE[0]}" hint
+    fi
+}
+_shs_begin
+return 0
+fi
+
+# ===================================== run: list, restore ========================================
+set -u
+note() { echo "shell-sessions: $*" >&2; }
+boot="$(cat /proc/sys/kernel/random/boot_id)"
+
+running() {     # DIR: is that shell still there? (s: the lines of its "shell")
+    mapfile -t s < "$1/shell"
+    [ "${s[0]}" = "$boot" ] && [ ! -e "$1/end" ] &&
+        [ "$(sed -n 's/.*) \([^Z]\)/\1/p' "/proc/${s[1]}/stat" 2>/dev/null | cut -d' ' -f20)" = "${s[2]}" ]   # (Z: ended)
+}
+seen() { stat -c %Y "$1/cwd" "$1/running" 2>/dev/null | sort -n | tail -n1; }     # DIR: last written to
+
+# The shells of the last session that ended: the dead ones of the boot the newest of them ran in,
+# without those closed more than a minute before the last (terminal tabs and tmux go at different
+# moments of a shutdown). One line each: tab|ID|window|start or tmux|ID|session|window|pane|layout|auto|name
+candidates() {
+    local d s end t w newest=0 newest_boot="" all=()
+    local -A last=([tab]=0 [tmux]=0)
+    for d in "$_shs_state"/[0-9]*-[0-9]*/; do
+        d="${d%/}"; [ -s "$d/shell" ] || continue
+        ! running "$d" || continue
+        end="$(cat "$d/end" 2>/dev/null)"; t="${end:-$(seen "$d")}"; t="${t:-0}"
+        [ "$t" -lt "$newest" ] || { newest="$t"; newest_boot="${s[0]}"; }
+        all+=("${s[0]} ${end:-0} ${d##*/} ${s[2]} ${s[3]:-tab} ${s[4]:-0} $t")
+    done
+    for d in "${all[@]}"; do
+        read -r -a s <<< "$d"; [ "${s[0]}" != "$newest_boot" ] || [ "${s[6]}" -le "${last[${s[4]}]}" ] || last[${s[4]}]="${s[6]}"
+    done
+    for d in "${all[@]}"; do
+        read -r -a s <<< "$d"
+        [ "${s[0]}" = "$newest_boot" ] || continue
+        [ "${s[1]}" = 0 ] || [ "${s[1]}" -ge $((${last[${s[4]}]} - 60)) ] || continue
+        if [ "${s[4]}" = tmux ]; then
+            w=""; IFS= read -r w < "$_shs_state/${s[2]}/tmux"
+            printf 'tmux|%s|%s\n' "${s[2]}" "${w:-main|999|${s[3]}||1|}"
+        else
+            printf 'tab|%s|%s|%s\n' "${s[2]}" "${s[5]}" "${s[3]}"
+        fi
+    done
+}
+tabs() { grep '^tab|' <<< "$1" | sort -t'|' -k3,3n -k4,4n; }
+panes() { grep '^tmux|' <<< "$1" | sort -t'|' -k3,3 -k4,4n -k5,5n; }
+layout_of() {   # SESSION WINDOW LINES: the layout written last in that window (each pane notes it at its prompt)
+    local id ses win lay t best=0 found=""
+    while IFS='|' read -r _ id ses win _ lay _; do
+        [ "$ses|$win" = "$1|$2" ] || continue
+        t="$(stat -c %.Y "$_shs_state/$id/tmux" | tr -d .)"
+        [ "$t" -lt "$best" ] || { best="$t"; found="$lay"; }
+    done <<< "$3"
+    printf '%s\n' "$found"
+}
+arrived() {     # ID...: how many of them have become shells again (each takes its state over), 15 s at most
+    local id left i
+    for ((i = 0; i < 75; i++)); do
+        left=0; for id in "$@"; do [ ! -e "$_shs_state/$id" ] || left=$((left + 1)); done
+        [ "$left" != 0 ] || break
+        sleep 0.2
+    done
+    echo $(($# - left))
+}
+show() {        # ID: its folder and what was cut off
+    local cmd; cmd="$(sed '1s/^ *[0-9]*..//' "$_shs_state/$1/running" 2>/dev/null)"
+    printf '%s%s\n' "$(cat "$_shs_state/$1/cwd")" "${cmd:+    \$ $cmd}"
+}
+count() { grep -c . <<< "$1"; }
+
+case "${1:-}" in
+hint)
+    c="$(candidates)"
+    [ -z "$c" ] || echo "$(count "$c") shells were open when the last session ended: shell-sessions restore (or list)" ;;
+list)
+    c="$(candidates)"
+    [ -n "$c" ] || { echo "nothing to restore"; exit 0; }
+    w=""; n=0
+    while IFS='|' read -r _ id win _; do
+        [ "$win" = "$w" ] || { w="$win"; n=$((n + 1)); echo "terminal window $n"; }
+        echo "    $(show "$id")"
+    done < <(tabs "$c")
+    w=""
+    while IFS='|' read -r _ id ses win _ _ _ name; do
+        [ "$ses|$win" = "$w" ] || { w="$ses|$win"; echo "byobu session $ses, window $win ($name)"; }
+        echo "    $(show "$id")"
+    done < <(panes "$c") ;;
+restore)
+    c="$(candidates)"
+    [ -n "$c" ] || { echo "nothing to restore"; exit 0; }
+    # byobu first: a tab in which byobu ran then finds its windows
+    p="$(panes "$c")" ids=()
+    if [ -n "$p" ]; then
+        tm=tmux; ! command -v byobu-tmux >/dev/null || tm=byobu-tmux
+        now="" pane="" lay=""
+        finish() { [ -z "$lay" ] || tmux select-layout -t "$pane" "$lay" >/dev/null 2>&1; }
+        while IFS='|' read -r _ id ses win _ _ auto name; do
+            ids+=("$id")
+            dir="$(cat "$_shs_state/$id/cwd")"; [ -d "$dir" ] || dir="$HOME"
+            if [ "$ses|$win" = "$now" ]; then
+                tmux split-window -d -t "$pane" -c "$dir" -e "SHELL_SESSION=$id" ||
+                    tmux new-window -d -t "=$ses:" -c "$dir" -e "SHELL_SESSION=$id"
+                tmux select-layout -t "$pane" tiled >/dev/null 2>&1     # (room for the next one)
+            else
+                finish; now="$ses|$win"; lay="$(layout_of "$ses" "$win" "$p")"
+                named=(); [ "$auto" != 0 ] || named=(-n "$name")
+                if tmux has-session -t "=$ses" 2>/dev/null; then
+                    pane="$(tmux new-window -d -P -F '#{pane_id}' -t "=$ses:" "${named[@]}" -c "$dir" -e "SHELL_SESSION=$id")"
+                else
+                    pane="$(env -u TMUX "$tm" new-session -d -P -F '#{pane_id}' -s "$ses" "${named[@]}" -x 200 -y 50 -c "$dir" -e "SHELL_SESSION=$id")"
+                fi
+            fi
+        done <<< "$p"
+        finish
+        echo "byobu: $(arrived "${ids[@]}") of ${#ids[@]} shells - run byobu to see them"
+    fi
+    t="$(tabs "$c")" ids=() args=() now=""
+    if [ -n "$t" ]; then
+        while IFS='|' read -r _ id win _; do
+            if [ "$win" = "$now" ]; then args+=(--tab); else args+=(--window); now="$win"; fi
+            args+=(-e "env SHELL_SESSION=$id /bin/bash"); ids+=("$id")
+        done <<< "$t"
+        # (the first MATE Terminal of a desktop stays in the foreground)
+        [ -z "${DISPLAY:-}" ] || setsid -f mate-terminal "${args[@]}" > /dev/null 2>&1
+        [ -n "${DISPLAY:-}" ] || { note "no desktop here: ${#ids[@]} terminal tabs not opened"; exit 1; }
+        echo "terminal: $(arrived "${ids[@]}") of ${#ids[@]} tabs"
+    fi
+    for d in "$_shs_state"/[0-9]*-[0-9]*/; do       # what nobody brought back within a month goes
+        d="${d%/}"; [ -s "$d/shell" ] || continue
+        running "$d" || [ "$(seen "$d")" -gt $(($(date +%s) - 30 * 86400)) ] || rm -rf "$d"
+    done ;;
+*)
+    sed -n '2,/^_shs_state/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;
+esac

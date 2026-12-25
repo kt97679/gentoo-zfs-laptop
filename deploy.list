@@ -73,6 +73,7 @@ desktop  0644  /etc/env.d/90lightdm-conf                                        
 desktop  0644  /etc/skel/.config/gtk-3.0/gtk.css                               files/skel-gtk3.css
 desktop  0755  /usr/local/bin/redock-watch                                      files/redock-watch
 desktop  0644  /etc/xdg/autostart/redock-watch.desktop                          files/redock-watch.desktop
+desktop  0755  /usr/local/bin/shell-sessions                                    files/shell-sessions
 desktop  0755  /usr/local/sbin/session-memory-limit                             files/session-memory-limit
 desktop  0644  /etc/xdg/autostart/session-memory-limit.desktop                 files/session-memory-limit.desktop
 desktop  0440  /etc/sudoers.d/zz-session-memory-limit                          files/sudoers-session-memory-limit
