@@ -22,8 +22,13 @@ started_from_it() {   # the image there now started this very boot: it was built
     entry=$(printf '%s\n' "$entries" | sed -n 's/^BootCurrent: \([0-9A-Fa-f]*\).*/\1/p')
     [ -n "$entry" ] && printf '%s\n' "$entries" | grep -q "^Boot$entry\*\{0,1\} ZFSBootMenu"
 }
-if started_from_it; then
+saved=/run/update-zbm.fallback   # there since an earlier run of this boot saved that image: the one in
+                                 # its place now is new, whether or not that run got to its record
+if [ -e "$saved" ] && [ -f "$fallback" ]; then
+    echo "fallback: still the image this boot started from ($fallback)"
+elif started_from_it; then
     cp "$image" "$fallback.new"; sync -f "$fallback.new"; mv -f "$fallback.new" "$fallback"; sync -f "$fallback"
+    touch "$saved" || true
     echo "fallback: the image this boot started from ($fallback)"
 elif [ -f "$fallback" ]; then
     echo "fallback: left as it is ($fallback) - not known that this boot started from the image there now"
