@@ -5,18 +5,81 @@
 #   sudo hang-report > ~/hang-report.txt 2>&1      the boot before this one
 #   sudo hang-report 2 > ~/hang-report.txt 2>&1    the one before that (you have restarted since), ...
 #
+# At each boot it runs by itself (/etc/local.d/hang-report.start, --boot) and finds out how the boot
+# before ended. After anything but an ordinary shutdown or restart - the power button held down, a
+# crash, an empty battery, the held Ctrl+Alt+Del - it writes the report to /var/log/hang-report/,
+# named after the time of this boot, with the cause on its first line; the last 10 are kept, and
+# checkup mentions a new one for a week. (/etc/local.d/hang-report.stop, --stop, leaves the note that a
+# shutdown began.) On AMD the processor remembers why it was last reset, and the kernel says it.
+#
 # It only reads: the system log, atop's samples (memory, disks, processor, a minute apart), errors the
 # firmware or the kernel saved, the X server's previous log. What it prints has this computer's name,
 # names of programs and networks in it: look through it before you make it public.
-case "${1:-1}" in *[!0-9]*|0) sed -n '2,/^case/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;; esac
+LOGDIR="${LOGDIR:-/var/log}" STATE="${HANG_STATE:-/var/lib/hang-report}"    # (tests: elsewhere)
+reset_reason() { dmesg 2>/dev/null | sed -n 's/.*Previous system reset reason \[0x[0-9a-f]*\]: //p' | paste -sd, | sed 's/,/, /g'; }
+seconds() {     # LOG LINE -> its time in seconds since 1970; syslog's dates have no year: not in the future
+    local stamp t; stamp="$(awk '{ if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) print $1; else print $1" "$2" "$3 }' <<< "$1")"
+    [ -n "${stamp// /}" ] && t="$(date -d "$stamp" +%s 2>/dev/null)" || return 1
+    [ "$t" -le $(($(date +%s) + 86400)) ] || t="$(date -d "$stamp $(($(date +%Y) - 1))" +%s 2>/dev/null)"
+    echo "$t"
+}
+asked_for() {   # TIME: who asked for the shutdown that began then, by the logs: the desktop, sudo, nobody
+    local f line t
+    for f in "$LOGDIR/auth.log" "$LOGDIR/syslog"; do
+        [ -s "$f" ] || continue
+        while IFS= read -r line; do
+            t="$(seconds "$line")" && [ "$t" -ge $(($1 - 180)) ] && [ "$t" -le $(($1 + 30)) ] || continue
+            case "$line" in *elogind*) echo "the desktop or loginctl" ;; *) echo "sudo" ;; esac; return 0
+        done < <(grep -aE 'elogind.*System is (rebooting|powering|halting|shutting)|sudo.*COMMAND=[^ ]*(reboot|poweroff|halt|shutdown|init|loginctl)( |$)' "$f" | tail -n 5)
+    done
+    return 1
+}
+at_boot() {
+    local id was stopped="" reason how who f i line up
+    id="$(cat "${HANG_BOOT_ID:-/proc/sys/kernel/random/boot_id}")"; up="$(awk '/^btime/ { print $2 }' /proc/stat)"
+    mkdir -p "$STATE" || exit 1
+    was="$(cat "$STATE/up" 2>/dev/null)"; stopped="$(cat "$STATE/stopped" 2>/dev/null)"
+    echo "$id" > "$STATE/up"; rm -f "$STATE/stopped"
+    [ -n "$was" ] && [ "$was" != "$id" ] || exit 0      # the first time, or the service was only restarted
+    reason="$(reset_reason)"
+    case "${stopped:+begun}:$reason" in
+        :*"power button"*) how="without a shutdown: the power button was held down" ;;
+        :)      how="without a shutdown: a crash, an empty battery, or the power button held down (this computer does not say which)" ;;
+        :*)     how="without a shutdown; the processor's reason for the reset: $reason" ;;
+        begun:*"power button"*) how="in a shutdown that did not finish: the power button was held down" ;;
+        begun:*) if who="$(asked_for "$stopped")"; then
+                    logger -t hang-report "the previous boot ended in good order (asked for by $who)"; exit 0
+                 fi
+                 how="in good order, but neither the desktop nor sudo asked for it: the held Ctrl+Alt+Del (or a restart from a root shell)" ;;
+    esac
+    # this boot's first lines mark the end of the last one in the log: wait until they are there
+    for ((i = 0; i < ${HANG_WAIT:-60}; i++)); do
+        line="$(grep -ah 'kernel: Linux version ' "$LOGDIR/syslog" "$LOGDIR/messages" 2>/dev/null | tail -n 1)"
+        [ "$(seconds "$line" || echo 0)" -lt $((up - 120)) ] || break
+        sleep 1
+    done
+    umask 027; mkdir -p "$LOGDIR/hang-report" && chgrp wheel "$LOGDIR/hang-report" 2>/dev/null
+    f="$LOGDIR/hang-report/$(date +%Y%m%d-%H%M).txt"
+    { echo "The boot before the one of $(date -d "@$up" '+%F %H:%M') ended $how"; bash "$0" 1; } > "$f" 2>&1
+    chgrp wheel "$f" 2>/dev/null
+    # shellcheck disable=SC2012  # (our own names)
+    ls -t "$LOGDIR"/hang-report/*.txt | tail -n +11 | xargs -r rm -f
+    logger -t hang-report "the previous boot ended $how - report: $f"
+    exit 0
+}
+case "${1:-1}" in
+    --boot) at_boot ;;
+    --stop) mkdir -p "$STATE" && date +%s > "$STATE/stopped"; exit ;;
+esac
+case "${1:-1}" in *[!0-9]*|0) sed -n '2,/^LOGDIR/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;; esac
 back="${1:-1}"
-LOGDIR="${LOGDIR:-/var/log}"
 [ "$(id -u)" = 0 ] || { echo "hang-report: please run it with sudo" >&2; exit 1; }
 sec() { printf '\n===== %s\n' "$*"; }
 tmp="$(mktemp -d)" || exit 1; trap 'rm -rf "$tmp"' EXIT
 
 sec "this boot"
 date; echo "kernel: $(uname -r)  booted: $(uptime -s)"
+reason="$(reset_reason)"; [ -z "$reason" ] || echo "the processor's reason for the last reset: $reason"
 sec "boot records (last -x)"
 last -x -F 2>/dev/null | grep -E '^(reboot|shutdown|runlevel)|crash' | head -n $((6 + 2 * back))
 
@@ -81,10 +144,7 @@ else
 fi
 
 # ---- atop's samples (one a minute) up to there
-stamp="$(awk '{ if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) print $1; else print $1" "$2" "$3 }' <<< "$last_line")"
-t="$([ -z "${stamp// /}" ] || date -d "$stamp" +%s 2>/dev/null)"
-# (syslog's dates have no year: one in the future was last year's)
-[ -z "$t" ] || [ "$t" -le $(($(date +%s) + 86400)) ] || t="$(date -d "$stamp $(($(date +%Y) - 1))" +%s 2>/dev/null)"
+t="$(seconds "$last_line")"
 if [ -n "$t" ] && command -v atopsar >/dev/null; then
     f="$LOGDIR/atop/atop_$(date -d "@$t" +%Y%m%d)"
     b="$(date -d "@$((t - 1800))" +%H:%M)"; e="$(date -d "@$((t + 300))" +%H:%M)"

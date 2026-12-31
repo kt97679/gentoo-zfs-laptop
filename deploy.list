@@ -32,6 +32,8 @@ base     0755  /usr/local/bin/byobu-updates                                     
 base     0644  /etc/sysctl.d/50-arp-one-subnet.conf                             files/50-arp-one-subnet.conf
 base     0755  /etc/local.d/restart-keys.start                                  files/restart-keys.start
 base     0755  /usr/local/sbin/hang-report                                      files/hang-report
+base     0755  /etc/local.d/hang-report.start                                   files/hang-report.start
+base     0755  /etc/local.d/hang-report.stop                                    files/hang-report.stop
 base     0755  /usr/local/sbin/wifi-hotspot                                     files/wifi-hotspot
 base     0644  /etc/NetworkManager/conf.d/50-hotspot-unmanaged.conf             files/nm-hotspot-unmanaged.conf
 base     0644  /etc/conf.d/hostapd                                              files/hostapd-conf.d

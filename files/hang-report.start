@@ -1,0 +1,4 @@
+#!/bin/sh
+# /etc/local.d/hang-report.start - at boot, in the background: how did the boot before this one end?
+# After anything but an ordinary shutdown, a report in /var/log/hang-report (see hang-report).
+setsid nice -n 10 /usr/local/sbin/hang-report --boot < /dev/null > /dev/null 2>&1 &

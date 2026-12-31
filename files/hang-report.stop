@@ -1,0 +1,4 @@
+#!/bin/sh
+# /etc/local.d/hang-report.stop - at a shutdown or restart: note that it began, for the next boot's
+# hang-report --boot.
+exec /usr/local/sbin/hang-report --stop

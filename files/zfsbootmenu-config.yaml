@@ -20,4 +20,6 @@ EFI:
   Versions: false
   Enabled: true
 Kernel:
-  CommandLine: quiet loglevel=0
+  # (the first kernel to start reads why the processor was last reset, and clears it: left to the
+  # system's own, for hang-report)
+  CommandLine: quiet loglevel=0 initcall_blacklist=print_s5_reset_status_mmio

@@ -379,11 +379,15 @@ version) need pinning again.
   restarts the laptop cleanly, services and file systems closed in order. The picture stays frozen
   meanwhile; give it two minutes. If it is still on then, press the same keys again (it restarts at
   once) or hold the power button: ZFS survives both, a program may lose what it had not saved.
-  Afterwards `sudo hang-report > ~/hang-report.txt 2>&1` collects what the logs kept about the end of
-  the previous boot, for you or a bug report: each error once with its first and last time, the last
-  log lines, atop's samples up to there. After another restart, `sudo hang-report 2` looks one boot
-  further back. The computer's name and names of programs and networks are in it: look through it
-  before you make it public.
+  After a boot that ended in any way but an ordinary shutdown or restart (these keys, the power
+  button held down, a crash, an empty battery), the next one writes a report by itself, for you or a
+  bug report: `/var/log/hang-report/DATE-TIME.txt`. Its first line says how the boot ended, as far
+  as the laptop can tell (AMD processors keep the reason for a reset; the held keys are told by
+  neither the desktop nor sudo having asked for the restart); then each error once with its first
+  and last time, the last log lines and atop's samples up to there. `checkup` mentions it for a
+  week; the last 10 are kept. `sudo hang-report 2` prints one for the boot before the previous one, and so on. The
+  computer's name and names of programs and networks are in it: look through it before you make it
+  public.
 - **SSH** takes keys only (`/etc/ssh/sshd_config.d/10-keys-only.conf`); passwords are refused over
   the network. Another computer's key goes into `~/.ssh/authorized_keys` from a session that
   already works, or at the laptop itself.
