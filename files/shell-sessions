@@ -186,7 +186,7 @@ restore)
     p="$(panes "$c")" ids=()
     if [ -n "$p" ]; then
         tm=tmux; ! command -v byobu-tmux >/dev/null || tm=byobu-tmux
-        now="" pane="" lay=""
+        now="" pane="" lay="" added=()
         finish() { [ -z "$lay" ] || tmux select-layout -t "$pane" "$lay" >/dev/null 2>&1; }
         while IFS='|' read -r _ id ses win _ _ auto name; do
             ids+=("$id")
@@ -200,13 +200,18 @@ restore)
                 named=(); [ "$auto" != 0 ] || named=(-n "$name")
                 if tmux has-session -t "=$ses" 2>/dev/null; then
                     pane="$(tmux new-window -d -P -F '#{pane_id}' -t "=$ses:" "${named[@]}" -c "$dir" -e "SHELL_SESSION=$id")"
+                    [ "$ses" = "${made:-}" ] ||
+                        added+=("$(tmux display-message -p -t "$pane" 'session #{session_name}, window #{window_index} (#{window_name})')")
                 else
+                    made="$ses"
                     pane="$(env -u TMUX "$tm" new-session -d -P -F '#{pane_id}' -s "$ses" "${named[@]}" -x 200 -y 50 -c "$dir" -e "SHELL_SESSION=$id")"
                 fi
             fi
         done <<< "$p"
         finish
-        echo "byobu: $(arrived "${ids[@]}") of ${#ids[@]} shells - run byobu to see them"
+        echo "byobu: $(arrived "${ids[@]}") of ${#ids[@]} shells"
+        [ "${#added[@]}" = 0 ] || printf '    added to the byobu that is running: %s\n' "${added[@]}"
+        [ -z "${made:-}" ] || echo "    run byobu to see them"
     fi
     t="$(tabs "$c")" ids=() args=() now=""
     if [ -n "$t" ]; then
