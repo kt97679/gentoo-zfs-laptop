@@ -1,0 +1,116 @@
+#!/bin/bash
+# /usr/local/sbin/hang-report - after a freeze: what this computer kept about the end of the boot in
+# which it happened. For yourself, a bug report or someone who helps you.
+#
+#   sudo hang-report > ~/hang-report.txt 2>&1      the boot before this one
+#   sudo hang-report 2 > ~/hang-report.txt 2>&1    the one before that (you have restarted since), ...
+#
+# It only reads: the system log, atop's samples (memory, disks, processor, a minute apart), errors the
+# firmware or the kernel saved, the X server's previous log. What it prints has this computer's name,
+# names of programs and networks in it: look through it before you make it public.
+case "${1:-1}" in *[!0-9]*|0) sed -n '2,/^case/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;; esac
+back="${1:-1}"
+LOGDIR="${LOGDIR:-/var/log}"
+[ "$(id -u)" = 0 ] || { echo "hang-report: please run it with sudo" >&2; exit 1; }
+sec() { printf '\n===== %s\n' "$*"; }
+tmp="$(mktemp -d)" || exit 1; trap 'rm -rf "$tmp"' EXIT
+
+sec "this boot"
+date; echo "kernel: $(uname -r)  booted: $(uptime -s)"
+sec "boot records (last -x)"
+last -x -F 2>/dev/null | grep -E '^(reboot|shutdown|runlevel)|crash' | head -n $((6 + 2 * back))
+
+sec "errors the firmware or kernel saved"
+grep -qs ' /sys/fs/pstore ' /proc/mounts || mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+if ls /sys/fs/pstore/* >/dev/null 2>&1; then
+    ls -la /sys/fs/pstore
+    for f in /sys/fs/pstore/*; do echo "--- $f"; tail -n 60 "$f"; done
+else
+    echo "pstore: empty"
+fi
+dmesg | grep -iE 'BERT|hardware error|machine check|mce:|error record|pstore|ramoops' | head -n 30
+
+# ---- the system log: syslog has everything, messages most of it
+log=""
+for f in "$LOGDIR/syslog" "$LOGDIR/messages"; do [ -s "$f" ] && { log="$f"; break; }; done
+: > "$tmp/all"
+if [ -n "$log" ]; then
+    # shellcheck disable=SC2012  # (names of our own log rotation)
+    ls -tr "$log".* 2>/dev/null | tail -n 4 | while IFS= read -r f; do zcat -f "$f"; done > "$tmp/all"
+    cat "$log" >> "$tmp/all"
+fi
+mapfile -t banners < <(grep -an 'kernel: Linux version ' "$tmp/all" | cut -d: -f1)
+n=${#banners[@]}
+: > "$tmp/boot"
+if [ "$n" -ge "$back" ] && [ "${banners[n - back]}" -gt 1 ]; then
+    first=1; [ "$n" -le "$back" ] || first="${banners[n - back - 1]}"
+    # (the next boot's logger writes its first lines before the kernel's)
+    sed -n "$first,$((banners[n - back] - 1))p" "$tmp/all" | tac |
+        awk '!body && / syslogd(\[[0-9]+\])?: |rsyslogd|syslog-ng/ { next } { body = 1; print }' | tac > "$tmp/boot"
+fi
+# a restart in good order (the held Ctrl+Alt+Del too): the freeze came before it, not at the log's end
+clean="$(grep -an 'shutdown\[[0-9]*\]: shutting down for system' "$tmp/boot" | tail -n 1)"
+if [ -n "$clean" ]; then head -n "${clean%%:*}" "$tmp/boot" > "$tmp/end"; else cp "$tmp/boot" "$tmp/end"; fi
+last_line="$(tail -n 1 "$tmp/end")"
+
+if [ -s "$tmp/boot" ]; then
+    sec "the boot in question ($back back), from ${log}"
+    echo "first line: $(head -n 1 "$tmp/boot" | cut -c1-200)"
+    echo "last line:  $(tail -n 1 "$tmp/boot" | cut -c1-200)"
+    if [ -n "$clean" ]; then echo "ended:      in good order - ${clean#*:}"
+    else echo "ended:      without a shutdown (power cut or a hard reset), at or after its last line"; fi
+
+    sec "its warnings and errors: first seen, last seen, how often (the last 100 kinds)"
+    grep -aiE 'amdgpu|i915|nvidia|nouveau|\bdrm\b|gpu|timeout|timed out|reset|out of memory|\boom|killed process|hung_task|blocked for more|soft lockup|hard lockup|rcu.*stall|watchdog|\bnmi\b|panic|oops|bug:|call trace|segfault|general protection|\bmce\b|hardware error|\bzfs|\bspl\b|thermal|throttl|suspend|resume|\blid\b|nvme|i/o error|session-memory-limit' "$tmp/end" |
+        grep -avE 'CRON\[|crond\[' | awk '
+            { if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) { t = $1; k = 3 } else { t = $1 " " $2 " " $3; k = 5 }
+              m = ""; for (i = k; i <= NF; i++) m = m " " $i
+              key = m; gsub(/0x[0-9a-f]+|[0-9]+/, "N", key)
+              if (!(key in c)) { order[++o] = key; from[key] = t; text[key] = m }
+              c[key]++; to[key] = t }
+            END { for (i = 1; i <= o; i++) { x = order[i]
+                    printf "%s%s  %s\n", from[x], (c[x] > 1 ? " - " to[x] ", " c[x] " times:" : ":"), substr(text[x], 2, 220) } }' |
+        tail -n 100
+
+    sec "its last 80 lines${clean:+ before the restart}"
+    tail -n 80 "$tmp/end"
+else
+    sec "system log: ${log:-none found}"
+    echo "it does not reach back to the end of that boot ($n starts in it); its last 80 lines:"
+    tail -n 80 "$tmp/all"
+fi
+
+# ---- atop's samples (one a minute) up to there
+stamp="$(awk '{ if ($1 ~ /^[0-9][0-9][0-9][0-9]-/) print $1; else print $1" "$2" "$3 }' <<< "$last_line")"
+t="$([ -z "${stamp// /}" ] || date -d "$stamp" +%s 2>/dev/null)"
+# (syslog's dates have no year: one in the future was last year's)
+[ -z "$t" ] || [ "$t" -le $(($(date +%s) + 86400)) ] || t="$(date -d "$stamp $(($(date +%Y) - 1))" +%s 2>/dev/null)"
+if [ -n "$t" ] && command -v atopsar >/dev/null; then
+    f="$LOGDIR/atop/atop_$(date -d "@$t" +%Y%m%d)"
+    b="$(date -d "@$((t - 1800))" +%H:%M)"; e="$(date -d "@$((t + 300))" +%H:%M)"
+    [ "$(date -d "@$((t - 1800))" +%Y%m%d)" = "$(date -d "@$t" +%Y%m%d)" ] || b=00:00
+    [ "$(date -d "@$((t + 300))" +%Y%m%d)" = "$(date -d "@$t" +%Y%m%d)" ] || e=23:59
+    sec "atop $f, $b-$e"
+    for o in -m -s -c -B -O -C; do echo "--- atopsar $o"; atopsar -r "$f" -b "$b" -e "$e" $o 2>&1 | tail -n 40; done
+    sec "atop's last samples, by memory"
+    atop -r "$f" -b "$(date -d "@$((t - 240))" +%H:%M)" -e "$e" -M 2>&1 | awk '/^ATOP - /{n=0} n++ < 45' | tail -n 200
+else
+    sec "atop: no time from the log, or atop is not installed"
+fi
+
+if [ "$back" = 1 ]; then
+    sec "the X server's log of the previous session"
+    for f in "$LOGDIR"/lightdm/x-0.log.old "$LOGDIR"/Xorg.0.log.old; do
+        [ -f "$f" ] || continue
+        echo "--- $f ($(stat -c %y "$f"))"
+        grep -aE '\((EE|WW)\)' "$f" | tail -n 20
+        echo "... its last 25 lines:"; tail -n 25 "$f"
+    done
+fi
+
+sec "settings that decide what a freeze leaves behind"
+sysctl kernel.sysrq kernel.panic kernel.hung_task_timeout_secs kernel.softlockup_panic kernel.hardlockup_panic kernel.nmi_watchdog 2>&1
+echo "kernel command line: $(cat /proc/cmdline)"
+free -h; swapon --show 2>/dev/null
+! command -v zpool >/dev/null || zpool status -x 2>&1 | head -n 5
+exit 0
